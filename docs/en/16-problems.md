@@ -13,6 +13,8 @@ workaround. Some come from the toolkits themselves, some from the environment.
 | GTK 4 cannot position windows at all | by design (the window manager decides) | RUF sets the position natively: Windows `SetWindowPos`, macOS `setFrameOrigin`, Linux X11 |
 | On Windows 10/11 windows come up 39 px lower at every start, the main window is cut off | the content gets smaller than requested with `set_default_size` by the title bar | RUF learns the offset at the first allocation of every window and adds it to every size request (Windows and macOS only) |
 | `Gdk-CRITICAL: gdk_surface_thaw_updates: assertion …` (macOS) | a bug in GTK's macOS part when opening drop-downs (also in `gtk4-demo`) | harmless; RUF hides the message |
+| The program gets no focus on macOS: windows grey, the menu bar shows the previous program, no keyboard input (macOS 27) | without `GtkApplication` nobody registers the program fully with AppKit | since 0.4.2 RUF calls `setActivationPolicy`, `finishLaunching` and `activate` after `gtk::init` |
+| Menu shortcuts react only to Control on macOS, not to ⌘ | in GTK 4.24 `<Primary>` is Control on macOS too | since 0.4.2 RUF maps `Ctrl+…` explicitly to the Command key (`<Meta>`) on macOS; Control stays free for terminal and code |
 | `Gtk-WARNING: GtkGizmo … (slider) reported min width -2` | a bug in KDE's Breeze theme (scroll bars) | harmless; RUF hides the message |
 | `MESA-EGL: … failed to create dri2 screen`, `Gdk-WARNING: Vulkan: … Failed to detect any valid GPUs` (NVIDIA) | after a driver update the new driver is not loaded yet | restart the computer |
 | A widget does not get smaller than its content (Linux) | GTK never goes below the natural size | shorten the text, turn on wrapping or plan more space |

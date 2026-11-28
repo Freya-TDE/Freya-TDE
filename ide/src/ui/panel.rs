@@ -507,6 +507,14 @@ pub fn connect(ide: &Rc<Ide>) {
         .on_current_index_changed(with(ide, |ide, index: i32| {
             if index == Tab::Terminal as i32 {
                 ide.start_terminal();
+                // Fokus ins Terminal, damit man gleich tippen kann – nach dem Wechsel,
+                // sonst behält der angeklickte Reiter ihn.
+                let weak = ide.panel.terminals.active().map(|v| Rc::downgrade(&v));
+                ruf::Timer::single_shot(0, move || {
+                    if let Some(view) = weak.and_then(|w| w.upgrade()) {
+                        view.canvas.widget().focus();
+                    }
+                });
             }
         }));
     panel.debug_input.on_return_pressed(with0(ide, |ide| {
