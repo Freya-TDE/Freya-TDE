@@ -96,8 +96,9 @@ struct Shared {
 
 /// A shell in a pseudo terminal. Dropping it ends the shell.
 pub struct Terminal {
-    master: Box<dyn MasterPty + Send>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    /// `None` only while dropping (closed in the background, see `Drop`).
+    master: Option<Box<dyn MasterPty + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     shared: Arc<Shared>,
 }
@@ -166,17 +167,40 @@ impl Terminal {
             version: AtomicU64::new(0),
             running: AtomicBool::new(true),
         });
+        let writer = Arc::new(Mutex::new(writer));
         let reading = shared.clone();
+        let answering = writer.clone();
         std::thread::Builder::new()
             .name("terminal".into())
             .spawn(move || {
                 let mut buffer = [0u8; 8192];
+                // Das Ende der letzten Ausgabe: eine Anfrage kann über zwei Lesevorgänge gehen.
+                let mut tail: Vec<u8> = Vec::new();
                 loop {
                     match reader.read(&mut buffer) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
-                            if let Ok(mut parser) = reading.parser.lock() {
-                                parser.process(&buffer[..n]);
+                            let chunk = &buffer[..n];
+                            let answer = reading.parser.lock().ok().and_then(|mut parser| {
+                                parser.process(chunk);
+                                // Windows' ConPTY fragt beim Start nach der Cursorposition
+                                // (`ESC[6n`) und wartet auf die Antwort, bevor die Shell etwas
+                                // zeigt oder Eingaben annimmt; andere Programme fragen ebenso.
+                                let mut seen = std::mem::take(&mut tail);
+                                seen.extend_from_slice(chunk);
+                                let asked = contains(&seen, CURSOR_REQUEST);
+                                tail = seen[seen.len().saturating_sub(CURSOR_REQUEST.len() - 1)..]
+                                    .to_vec();
+                                asked.then(|| {
+                                    let (row, col) = parser.screen().cursor_position();
+                                    format!("\x1b[{};{}R", row + 1, col + 1)
+                                })
+                            });
+                            if let Some(answer) = answer
+                                && let Ok(mut writer) = answering.lock()
+                            {
+                                let _ = writer.write_all(answer.as_bytes());
+                                let _ = writer.flush();
                             }
                             reading.version.fetch_add(1, Ordering::Relaxed);
                         }
@@ -186,8 +210,8 @@ impl Terminal {
                 reading.version.fetch_add(1, Ordering::Relaxed);
             })?;
         Ok(Self {
-            master: pair.master,
-            writer: Mutex::new(writer),
+            master: Some(pair.master),
+            writer,
             child: Mutex::new(child),
             shared,
         })
@@ -228,7 +252,9 @@ impl Terminal {
         if self.size() == (rows.max(1), cols.max(1)) {
             return;
         }
-        let _ = self.master.resize(size(rows, cols));
+        if let Some(master) = &self.master {
+            let _ = master.resize(size(rows, cols));
+        }
         if let Ok(mut parser) = self.shared.parser.lock() {
             parser.set_size(non_zero(rows), non_zero(cols));
         }
@@ -396,7 +422,21 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         self.kill();
+        // Windows: das Schließen der Pseudo-Konsole (`ClosePseudoConsole`) kann warten, bis
+        // ihre Ausgabe gelesen ist – nicht im UI-Thread, sonst „reagiert nicht“.
+        if let Some(master) = self.master.take() {
+            let _ = std::thread::Builder::new()
+                .name("terminal-close".into())
+                .spawn(move || drop(master));
+        }
     }
+}
+
+/// The question for the cursor position (Device Status Report).
+const CURSOR_REQUEST: &[u8] = b"\x1b[6n";
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 /// A key as a terminal program expects it.
@@ -512,5 +552,22 @@ mod tests {
         assert_eq!(k(TermKey::F(5), false, false, false), b"\x1b[15~");
         assert_eq!(k(TermKey::F(1), false, false, false), b"\x1bOP");
         assert_eq!(k(TermKey::Backspace, false, false, false), [0x7f]);
+    }
+
+    /// Wie ConPTY unter Windows beim Start: ein Programm fragt nach der
+    /// Cursorposition (`ESC[6n`) und wartet auf die Antwort.
+    #[cfg(unix)]
+    #[test]
+    fn cursor_position_request_is_answered() {
+        let script =
+            r#"printf 'ab\033[6n'; IFS= read -rs -d R pos; printf '\nPOS%s\n' "${pos#*[}""#;
+        let terminal =
+            Terminal::start_command(Path::new("."), "bash", &["-c", script], 10, 40).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !terminal.text().contains("POS") && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Zeile 1, Spalte 3 (hinter „ab“).
+        assert!(terminal.text().contains("POS1;3"), "{}", terminal.text());
     }
 }

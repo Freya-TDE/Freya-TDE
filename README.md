@@ -10,7 +10,7 @@ Wahl erzeugen: GTK 4, egui, iced, Slint, Flutter, eine WebView oder freya¹.
 designer, wire up components, write the logic in Rust and generate the result for the UI toolkit of your
 choice: GTK 4, egui, iced, Slint, Flutter, a web view or freya¹.
 
-¹ [freya](https://freyaui.dev) (Marc Espín) ist ein eigenständiges Projekt und hat nichts mit Freya TDE zu tun;
+¹ [freya](https://freyaui.dev) (marc2332) ist ein eigenständiges Projekt und hat nichts mit Freya TDE zu tun;
 Freya TDE unterstützt es nur als UI-Backend. / freya is an independent project and has nothing to do with
 Freya TDE, which only supports it as a UI backend.
 
