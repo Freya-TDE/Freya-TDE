@@ -60,7 +60,7 @@ Each backend does what its toolkit can; where it cannot, it is listed in the "li
 ## freya in particular
 
 > **freya** ([freyaui.dev](https://freyaui.dev), [github.com/marc2332/freya](https://github.com/marc2332/freya))
-> is an independent open-source project by Marc Espín (MIT). **It has nothing to do with Freya TDE** – despite
+> is an independent open-source project by marc2332 (MIT). **It has nothing to do with Freya TDE** – despite
 > the similar name, Freya TDE is neither part of freya nor made, endorsed or supported by its authors. Freya
 > TDE only supports freya as one of its UI backends. Questions about freya itself belong to its own project.
 

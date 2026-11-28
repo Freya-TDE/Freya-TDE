@@ -11,7 +11,7 @@ Visuelle Widgets und Backend-Paletten, aufbauend auf `tdr-core` (der gemeinsame 
 | `slint` | fertig / done | Slint 1.18 (deklarativ, mit Lizenzhinweis); Kern-Widgets plus Palette „Slint“: RadioButton, Switch, SpinBox, Slider, ProgressIndicator, ComboBox, ListView, TextEdit, Separator, Image, AboutSlint, GroupBox, TabWidget, MainMenu |
 | `flutter` | fertig / done | Flutter (Material 3) mit flutter_rust_bridge 2.13, Logik in Rust; Kern-Widgets plus Palette „Flutter“: RadioButton, Switch, Slider, ProgressBar, ComboBox, ListBox, TextEdit, Separator, Card, Tabs, MainMenu, DataGrid |
 | `webview` | fertig / done | Natives Fenster mit System-WebView (wry 0.57 + tao 0.37), Formular als HTML/CSS, Logik in Rust; Stil Native oder Pico; Kern-Widgets plus Palette „WebView“: RadioButton, Switch, Slider, ProgressBar, ComboBox, ListBox, TextEdit, Separator, Frame, Tabs, MainMenu, DataGrid |
-| `freya-gui` | fertig / done | **freya** ([freyaui.dev](https://freyaui.dev), Marc Espín, MIT; eigenständiges Projekt, von Freya TDE nur unterstützt) 0.5.4, reaktiv, Skia; angezeigt als „freya“; Kern-Widgets plus Palette „freya“: RadioButton, Switch, Slider, ProgressBar, Select, ListBox, TextEdit, Separator, Card, Tabs, Router, Link, MainMenu, Tray, I18n, DataGrid, Accordion, Calendar, Chip, ColorPicker, Loader, Skeleton, SegmentedButton, SelectableText, Paragraph, Marquee, Svg, Gif, VirtualList, SideBar, Splitter, DragCanvas, Popup, ContextMenu, DragZone, DropZone, Lazy, DockArea, Markdown, CodeEditor, Terminal, Chart, Canvas, Camera, Video, HtmlView, Icon |
+| `freya-gui` | fertig / done | **freya** ([freyaui.dev](https://freyaui.dev), marc2332, MIT; eigenständiges Projekt, von Freya TDE nur unterstützt) 0.5.4, reaktiv, Skia; angezeigt als „freya“; Kern-Widgets plus Palette „freya“: RadioButton, Switch, Slider, ProgressBar, Select, ListBox, TextEdit, Separator, Card, Tabs, Router, Link, MainMenu, Tray, I18n, DataGrid, Accordion, Calendar, Chip, ColorPicker, Loader, Skeleton, SegmentedButton, SelectableText, Paragraph, Marquee, Svg, Gif, VirtualList, SideBar, Splitter, DragCanvas, Popup, ContextMenu, DragZone, DropZone, Lazy, DockArea, Markdown, CodeEditor, Terminal, Chart, Canvas, Camera, Video, HtmlView, Icon |
 
 Der Neu-Assistent (Datei → Neues Projekt …) bietet alle installierten Backends an, `gtk4` vorgewählt.
 *The new-project wizard offers all installed backends, `gtk4` preselected.*
@@ -235,7 +235,7 @@ position not applied; tested on Linux.*
 ## freya
 
 > **freya** ([freyaui.dev](https://freyaui.dev), [github.com/marc2332/freya](https://github.com/marc2332/freya),
-> Marc Espín, MIT) ist ein **eigenständiges Projekt und hat nichts mit Freya TDE zu tun** – trotz des ähnlichen
+> marc2332, MIT) ist ein **eigenständiges Projekt und hat nichts mit Freya TDE zu tun** – trotz des ähnlichen
 > Namens. Freya TDE unterstützt freya nur als UI-Backend; der Neu-Assistent zeigt diesen Hinweis vor dem
 > Anlegen, das erzeugte Projekt bekommt ihn als `FREYA.md`.
 > *freya is an independent project and has nothing to do with Freya TDE, which only supports it.*

@@ -1,6 +1,6 @@
 ---
 name: freya-gui
-description: Best practices of freya (freyaui.dev), the declarative Rust GUI library by Marc Espín – an independent project, not part of Freya TDE. Use when writing or changing code in a Freya TDE project whose UI backend is freya-gui (handlers, own freya components, freya features).
+description: Best practices of freya (freyaui.dev), the declarative Rust GUI library by marc2332 – an independent project, not part of Freya TDE. Use when writing or changing code in a Freya TDE project whose UI backend is freya-gui (handlers, own freya components, freya features).
 ---
 
 > **Origin:** this skill is the freya AI skill (`skills/freya/SKILL.md` of
