@@ -77,7 +77,8 @@ fn main() {
         std::env::set_var("SHELL", "/bin/sh");
         std::env::set_var("PS1", "contacts $ ");
         std::env::remove_var("ENV");
-        if std::env::var_os("GSK_RENDERER").is_none() {
+        // Cairo für Xvfb (ohne GL); unter macOS verlor es dünne Striche (Querbalken des „T“).
+        if cfg!(target_os = "linux") && std::env::var_os("GSK_RENDERER").is_none() {
             std::env::set_var("GSK_RENDERER", "cairo");
         }
     }

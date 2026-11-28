@@ -150,7 +150,10 @@ impl AiWindow {
         let accept_all = RnclButton::new(p, &tr!("ai.accept_all"));
         let input = RnclTextArea::new(p);
         input.set_word_wrap(true);
-        input.set_placeholder(&tr!("ai.input_placeholder"));
+        input.set_placeholder(&tr!(
+            "ai.input_placeholder",
+            key = super::git_window::commit_key()
+        ));
         let send = RnclButton::new(p, &tr!("menu.ai.send"));
         let cancel = RnclButton::new(p, &tr!("menu.ai.cancel"));
         let status = RnclLabel::new(p, "");
