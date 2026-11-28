@@ -186,23 +186,44 @@ impl AiWindow {
     fn layout(&self, w: i32, h: i32) {
         let mut y = self.pane.layout_grip(w) + 2;
         let inner = (w - 2 * M).max(100);
-        // Profil, Rechte, Neu.
-        let new_w = 60;
+        // Profil, Rechte, Neu – Breiten nach dem Thema (feste Werte waren unter GTK zu
+        // schmal, die Drop-downs schoben sich unter „Neu“). Reicht eine Zeile nicht,
+        // kommen die Rechte in eine eigene.
+        let natural = |widget: &Widget| {
+            widget.adjust_size();
+            widget.size().width
+        };
+        let new_w = natural(self.new_chat.widget()).max(60);
+        let label_w = natural(self.profile_label.widget()) + GAP;
+        let permission_label_w = natural(self.permission_label.widget()) + GAP;
+        let permission_nat = natural(self.permission.widget()).max(60);
+        let profile_min = 120;
+        let one_row =
+            label_w + profile_min + GAP + permission_label_w + permission_nat + GAP + new_w;
         self.new_chat.set_geometry(w - M - new_w, y, new_w, ROW);
-        let (label_w, permission_label_w) = (26, 42);
-        let rest = inner - new_w - label_w - permission_label_w - 3 * GAP;
-        let profile_w = (rest * 3 / 5).max(80);
-        let permission_w = (rest - profile_w).max(60);
         self.profile_label.set_geometry(M, y, label_w, ROW);
-        self.profile.set_geometry(M + label_w, y, profile_w, ROW);
-        let x = M + label_w + profile_w + 2 * GAP;
-        self.permission_label
-            .set_geometry(x, y, permission_label_w, ROW);
-        self.permission
-            .set_geometry(x + permission_label_w, y, permission_w, ROW);
+        if inner >= one_row {
+            let profile_w =
+                inner - label_w - GAP - permission_label_w - permission_nat - GAP - new_w;
+            self.profile.set_geometry(M + label_w, y, profile_w, ROW);
+            let x = M + label_w + profile_w + GAP;
+            self.permission_label
+                .set_geometry(x, y, permission_label_w, ROW);
+            self.permission
+                .set_geometry(x + permission_label_w, y, permission_nat, ROW);
+        } else {
+            let profile_w = (inner - label_w - GAP - new_w).max(60);
+            self.profile.set_geometry(M + label_w, y, profile_w, ROW);
+            y += ROW + GAP;
+            self.permission_label
+                .set_geometry(M, y, permission_label_w, ROW);
+            let permission_w = (inner - permission_label_w).min(permission_nat.max(160));
+            self.permission
+                .set_geometry(M + permission_label_w, y, permission_w.max(60), ROW);
+        }
         y += ROW + GAP;
         // Skills.
-        let skill_w = 130;
+        let skill_w = natural(self.approve_skills.widget()).max(130);
         self.skills
             .set_geometry(M, y, (inner - skill_w - GAP).max(10), ROW);
         self.approve_skills
@@ -213,7 +234,9 @@ impl AiWindow {
         self.status.set_geometry(M, status_y, inner, 20);
         let input_h = 76;
         let input_y = status_y - GAP - input_h;
-        let button_w = 100;
+        let button_w = natural(self.send.widget())
+            .max(natural(self.cancel.widget()))
+            .max(100);
         self.input
             .set_geometry(M, input_y, (inner - button_w - GAP).max(10), input_h);
         self.send

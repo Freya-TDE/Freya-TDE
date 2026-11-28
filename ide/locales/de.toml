@@ -132,7 +132,7 @@ work_dir = "Arbeitsverzeichnis"
 language = "Sprache"
 appearance = "Darstellung"
 new_methods = "Neue Methoden"
-work_dir_placeholder = "leer = Home-Ordner, z. B. ~/DevArea/RUST"
+work_dir_placeholder = "leer = Home-Ordner, z. B. ~/Projekte/rust"
 work_dir_hint = "Hier beginnen Dateidialoge und der Assistent für neue Projekte."
 theme_system = "System (Standard)"
 new_methods_tip = "Wohin „Code vervollständigen“ (Strg+Umschalt+C) neue Methoden setzt"
@@ -491,6 +491,14 @@ view_tree = "Als Baum anzeigen"
 delete_branch = "Zweig löschen"
 delete_question = "{name} löschen?"
 delete_anyway = "{detail}\n\nTrotzdem löschen?"
+
+[git.tool]
+goto_head = "Zum aktuellen Commit"
+fetch_all = "Fetch (alle Remotes)"
+pull = "Pull"
+push = "Push"
+refresh = "Aktualisieren"
+view_menu = "Ansicht …"
 
 [git.sub]
 commit = "Commit"

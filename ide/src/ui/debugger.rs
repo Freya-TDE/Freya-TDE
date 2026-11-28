@@ -189,9 +189,10 @@ impl DebuggerWindow {
             button.set_geometry(x, y, tool_w, bar);
             x += tool_w + 2;
         }
-        self.panic
-            .set_geometry(x + 6, y, (width - x - 6 - MARGIN).max(0), bar);
         y += bar + 4;
+        // Eigene Zeile: neben den Knöpfen wurde der Text bei schmalem Fenster abgeschnitten.
+        self.panic.set_geometry(MARGIN, y, inner, 24);
+        y += 26;
         self.status.set_geometry(MARGIN, y, inner, 22);
         y += 24;
         self.variables_title.set_geometry(MARGIN, y, inner, 20);

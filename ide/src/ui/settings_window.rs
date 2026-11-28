@@ -257,8 +257,14 @@ impl SettingsWindow {
         for (l, i) in self.general_labels.iter().zip([0, 2, 4, 5]) {
             l.set_geometry(p, line(i), LABEL_W, ROW);
         }
-        self.base_dir.set_geometry(fx, line(0), fw - 34 - GAP, ROW);
-        self.browse.set_geometry(p + inner - 34, line(0), 34, ROW);
+        // Natürliche Breite des Knopfs: feste 34 px waren unter GTK zu schmal, er ragte
+        // über den rechten Rand.
+        self.browse.widget().adjust_size();
+        let browse_w = self.browse.widget().size().width.max(34);
+        self.base_dir
+            .set_geometry(fx, line(0), fw - browse_w - GAP, ROW);
+        self.browse
+            .set_geometry(p + inner - browse_w, line(0), browse_w, ROW);
         self.base_hint.set_geometry(fx, line(1), fw, ROW);
         self.language.set_geometry(fx, line(2), fw, ROW);
         self.language_hint.set_geometry(fx, line(3), fw, ROW);

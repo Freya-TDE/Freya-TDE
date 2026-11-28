@@ -418,7 +418,7 @@ impl AiSettings {
 /// All settings of Freya TDE.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
-    /// Where file dialogs and new projects start (e.g. `~/DevArea/RUST`);
+    /// Where file dialogs and new projects start (e.g. `~/Projects/rust`);
     /// `None` = the home directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_dir: Option<PathBuf>,

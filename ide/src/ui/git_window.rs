@@ -417,6 +417,14 @@ pub struct GitWindow {
     graph_refs: RnclButton,
     /// Graph toolbar: current commit, fetch all, pull, push, refresh, view.
     graph_tools: Vec<(RnclButton, &'static str)>,
+    /// Width of an icon button (natural width under the theme, at least [`ICON`]).
+    icon: i32,
+    /// Natural width of the branch selection in the graph bar.
+    refs_width: i32,
+    /// Natural width of the branch button (icon only).
+    branch_min: i32,
+    /// Natural width of the title „Graph“.
+    title_width: i32,
     graph_scroll: RnclScrollView,
     graph: RnclCanvas,
     /// Commits shown in the graph.
@@ -454,16 +462,40 @@ impl GitWindow {
         let graph_refs = icon_button(&body, "⎇ Auto", &tr!("git.refs_tip"));
         let graph_tools = [
             // ⊙ statt ◎: ◎ fehlt in den macOS-Schriften.
-            ("⊙", "Zum aktuellen Commit", "git.goto_head"),
-            ("⤓", "Fetch (alle Remotes)", "git.fetch_all"),
-            ("↓", "Pull", "git.pull"),
-            ("↑", "Push", "git.push"),
-            ("↻", "Aktualisieren", "git.refresh"),
-            ("⋯", "Ansicht …", "git.view_menu"),
+            ("⊙", "git.goto_head"),
+            ("⤓", "git.fetch_all"),
+            ("↓", "git.pull"),
+            ("↑", "git.push"),
+            ("↻", "git.refresh"),
+            ("⋯", "git.view_menu"),
         ]
         .into_iter()
-        .map(|(text, tip, id)| (icon_button(&body, text, tip), id))
-        .collect();
+        .map(|(text, id)| {
+            let tip = tr!(&format!("git.tool.{}", &id[4..]));
+            (icon_button(&body, text, &tip), id)
+        })
+        .collect::<Vec<_>>();
+        // Breite der Symbolknöpfe nach dem Thema: feste 30 px waren unter GTK zu schmal,
+        // die Knöpfe schoben sich übereinander.
+        let icon = [&sync, &more, &variants]
+            .into_iter()
+            .chain(graph_tools.iter().map(|(b, _)| b))
+            .fold(ICON, |w, button: &RnclButton| {
+                button.widget().adjust_size();
+                w.max(button.widget().size().width)
+            });
+        let refs_width = {
+            graph_refs.widget().adjust_size();
+            graph_refs.widget().size().width.max(90)
+        };
+        let branch_min = {
+            branch.widget().adjust_size();
+            branch.widget().size().width
+        };
+        let title_width = {
+            graph_title.widget().adjust_size();
+            graph_title.widget().size().width
+        };
         let graph_scroll = RnclScrollView::new(&body);
         let graph = RnclCanvas::new(graph_scroll.content());
         Self {
@@ -482,6 +514,10 @@ impl GitWindow {
             graph_title,
             graph_refs,
             graph_tools,
+            icon,
+            refs_width,
+            branch_min,
+            title_width,
             graph_scroll,
             graph,
             commits: RefCell::new(Vec::new()),
@@ -510,24 +546,28 @@ impl GitWindow {
         let right = width - MARGIN;
         let mut y = MARGIN;
         // Repository: Name, Zweig, Sync, weitere Aktionen.
-        let branch_width = 130.min(inner / 3);
-        self.more.set_geometry(right - ICON, y, ICON, BAR);
-        self.sync.set_geometry(right - 2 * ICON - 2, y, ICON, BAR);
+        let icon = self.icon;
+        let branch_width = 130.min(inner / 3).max(self.branch_min);
+        self.more.set_geometry(right - icon, y, icon, BAR);
+        self.sync.set_geometry(right - 2 * icon - 2, y, icon, BAR);
         self.branch
-            .set_geometry(right - 2 * ICON - 4 - branch_width, y, branch_width, BAR);
+            .set_geometry(right - 2 * icon - 4 - branch_width, y, branch_width, BAR);
         self.repo_name
-            .set_geometry(MARGIN, y, inner - 2 * ICON - 8 - branch_width, BAR);
+            .set_geometry(MARGIN, y, (inner - 2 * icon - 8 - branch_width).max(0), BAR);
         y += BAR + 6;
         let message = self.message_height(inner);
         self.message.set_geometry(MARGIN, y, inner, message);
         y += message + 4;
+        let dropdown = DROPDOWN.max(icon);
         self.commit
-            .set_geometry(MARGIN, y, inner - DROPDOWN - 2, BUTTON);
+            .set_geometry(MARGIN, y, inner - dropdown - 2, BUTTON);
         self.variants
-            .set_geometry(right - DROPDOWN, y, DROPDOWN, BUTTON);
+            .set_geometry(right - dropdown, y, dropdown, BUTTON);
         y += BUTTON + 6;
         // Änderungen und Graph teilen sich den Rest; der Teiler verschiebt die Grenze.
-        let rest = (height - y - MARGIN - SPLITTER_SIZE - BAR - 2).max(0);
+        let title_row = self.graph_title_row(inner);
+        let graph_rows = if title_row { 2 * BAR } else { BAR };
+        let rest = (height - y - MARGIN - SPLITTER_SIZE - graph_rows - 2).max(0);
         let changes = self.split.get().unwrap_or(rest * 45 / 100).clamp(
             MIN_PART.min(rest),
             (rest - MIN_PART).max(MIN_PART.min(rest)),
@@ -536,21 +576,34 @@ impl GitWindow {
         y += changes;
         self.splitter.set_geometry(MARGIN, y, inner, SPLITTER_SIZE);
         y += SPLITTER_SIZE;
-        // Graph-Leiste: Titel, Zweigauswahl, Werkzeuge rechts.
+        // Graph-Leiste: Titel, Zweigauswahl, Werkzeuge rechts; reicht der Platz nicht,
+        // steht der Titel in einer eigenen Zeile darüber.
         let tools = self.graph_tools.len() as i32;
-        for (i, (button, _)) in self.graph_tools.iter().enumerate() {
-            let x = right - (tools - i as i32) * (ICON + 2) + 2;
-            button.set_geometry(x, y, ICON, BAR);
+        if title_row {
+            self.graph_title.set_geometry(MARGIN, y, inner, BAR);
+            y += BAR;
         }
-        let refs_width = 90;
-        let refs_x = right - tools * (ICON + 2) - refs_width;
+        for (i, (button, _)) in self.graph_tools.iter().enumerate() {
+            let x = right - (tools - i as i32) * (icon + 2) + 2;
+            button.set_geometry(x, y, icon, BAR);
+        }
+        let refs_width = self.refs_width;
+        let refs_x = right - tools * (icon + 2) - refs_width;
         self.graph_refs.set_geometry(refs_x, y, refs_width, BAR);
-        self.graph_title
-            .set_geometry(MARGIN, y, (refs_x - MARGIN - 4).max(0), BAR);
+        if !title_row {
+            self.graph_title
+                .set_geometry(MARGIN, y, (refs_x - MARGIN - 4).max(0), BAR);
+        }
         y += BAR + 2;
         self.graph_scroll
             .set_geometry(MARGIN, y, inner, (height - y - MARGIN).max(0));
         self.layout_graph();
+    }
+
+    /// Does the title „Graph“ need its own row above the graph toolbar?
+    fn graph_title_row(&self, inner: i32) -> bool {
+        let bar = self.graph_tools.len() as i32 * (self.icon + 2) + self.refs_width;
+        inner - bar < self.title_width + 4
     }
 
     fn relayout(&self) {
