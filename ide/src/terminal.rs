@@ -14,12 +14,12 @@
 //! ```
 
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Lines kept above the visible screen.
 pub const SCROLLBACK: usize = 5000;
@@ -121,6 +121,14 @@ impl Terminal {
     /// `%ComSpec%` on Windows).
     pub fn start(dir: &Path, rows: u16, cols: u16) -> std::io::Result<Self> {
         let mut command = CommandBuilder::new_default_prog();
+        command.cwd(dir);
+        Self::spawn(command, rows, cols)
+    }
+
+    /// Starts `shell` in `dir` (from [`available_shells`] or the settings).
+    pub fn start_shell(dir: &Path, shell: &Shell, rows: u16, cols: u16) -> std::io::Result<Self> {
+        let mut command = CommandBuilder::new(&shell.program);
+        command.args(&shell.args);
         command.cwd(dir);
         Self::spawn(command, rows, cols)
     }
@@ -432,6 +440,153 @@ impl Drop for Terminal {
     }
 }
 
+/// A shell the terminal can start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shell {
+    /// Shown name ("bash", "PowerShell 7" …), also in the tab title.
+    pub name: String,
+    pub program: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+}
+
+impl Shell {
+    /// The system's shell: `$SHELL` (Linux, macOS) or `%ComSpec%` (Windows).
+    /// [`Terminal::start`] starts it.
+    pub fn system() -> Self {
+        let (var, fallback) = if cfg!(windows) {
+            ("COMSPEC", "cmd.exe")
+        } else {
+            ("SHELL", "/bin/sh")
+        };
+        let program = std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| PathBuf::from(fallback), PathBuf::from);
+        Self {
+            name: stem(&program),
+            program,
+            args: Vec::new(),
+        }
+    }
+
+    /// Is the program still there (a saved choice can be gone)?
+    pub fn exists(&self) -> bool {
+        self.program.is_file() || which(&self.program.to_string_lossy()).is_some()
+    }
+}
+
+/// The shells installed on this system, the system's shell first.
+/// Linux and macOS: `/etc/shells` (bash, zsh, fish …); Windows: cmd,
+/// Windows PowerShell, PowerShell 7, Git Bash and WSL where installed.
+pub fn available_shells() -> Vec<Shell> {
+    let system = Shell::system();
+    let mut shells = if cfg!(windows) {
+        windows_shells()
+    } else {
+        unix_shells(
+            &std::fs::read_to_string("/etc/shells").unwrap_or_default(),
+            |p| p.is_file(),
+        )
+    };
+    // Die Shell des Systems vorn; dieselbe Shell unter anderem Pfad nur einmal.
+    shells.retain(|s| s.name != system.name);
+    shells.insert(0, system);
+    shells
+}
+
+/// Shells from the text of `/etc/shells`, one per name, sorted by name.
+fn unix_shells(etc_shells: &str, exists: impl Fn(&Path) -> bool) -> Vec<Shell> {
+    // Keine Shells für eine Sitzung im Terminal.
+    const SKIP: [&str; 6] = ["nologin", "false", "git-shell", "rbash", "tmux", "screen"];
+    // Diese Shells kennen `-l` (Login-Shell, liest die Profile wie ein neues Terminal).
+    const LOGIN: [&str; 10] = [
+        "bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu",
+    ];
+    let mut shells: Vec<Shell> = Vec::new();
+    for line in etc_shells.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let program = PathBuf::from(line);
+        let name = stem(&program);
+        if SKIP.contains(&name.as_str())
+            || shells.iter().any(|s| s.name == name)
+            || !exists(&program)
+        {
+            continue;
+        }
+        let args = if LOGIN.contains(&name.as_str()) {
+            vec!["-l".to_owned()]
+        } else {
+            Vec::new()
+        };
+        shells.push(Shell {
+            name,
+            program,
+            args,
+        });
+    }
+    shells.sort_by(|a, b| a.name.cmp(&b.name));
+    shells
+}
+
+fn windows_shells() -> Vec<Shell> {
+    let shell = |name: &str, program: PathBuf, args: &[&str]| Shell {
+        name: name.to_owned(),
+        program,
+        args: args.iter().map(|a| (*a).to_owned()).collect(),
+    };
+    let mut shells = vec![shell("cmd", PathBuf::from("cmd.exe"), &[])];
+    if let Some(p) = which("powershell.exe") {
+        shells.push(shell("PowerShell", p, &["-NoLogo"]));
+    }
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let pwsh = which("pwsh.exe").or_else(|| {
+        program_files
+            .as_ref()
+            .map(|p| p.join(r"PowerShell\7\pwsh.exe"))
+            .filter(|p| p.is_file())
+    });
+    if let Some(p) = pwsh {
+        shells.push(shell("PowerShell 7", p, &["-NoLogo"]));
+    }
+    // Git Bash: neben `git.exe` (…\Git\cmd\git.exe → …\Git\bin\bash.exe).
+    let git_bash = which("git.exe")
+        .and_then(|git| git.parent()?.parent().map(|g| g.join(r"bin\bash.exe")))
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            program_files
+                .as_ref()
+                .map(|p| p.join(r"Git\bin\bash.exe"))
+                .filter(|p| p.is_file())
+        });
+    if let Some(p) = git_bash {
+        shells.push(shell("Git Bash", p, &["--login", "-i"]));
+    }
+    if let Some(p) = which("wsl.exe") {
+        shells.push(shell("WSL", p, &[]));
+    }
+    shells
+}
+
+/// `program` in `PATH`.
+fn which(program: &str) -> Option<PathBuf> {
+    if Path::new(program).components().count() > 1 {
+        return None;
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(program))
+        .find(|p| p.is_file())
+}
+
+/// File name without extension ("bash", "cmd").
+fn stem(program: &Path) -> String {
+    program.file_stem().map_or_else(
+        || program.to_string_lossy().into_owned(),
+        |s| s.to_string_lossy().into_owned(),
+    )
+}
+
 /// The question for the cursor position (Device Status Report).
 const CURSOR_REQUEST: &[u8] = b"\x1b[6n";
 
@@ -552,6 +707,34 @@ mod tests {
         assert_eq!(k(TermKey::F(5), false, false, false), b"\x1b[15~");
         assert_eq!(k(TermKey::F(1), false, false, false), b"\x1bOP");
         assert_eq!(k(TermKey::Backspace, false, false, false), [0x7f]);
+    }
+
+    #[test]
+    fn shells_from_etc_shells() {
+        let text = "# /etc/shells\n/bin/sh\n/bin/bash\n/usr/bin/bash\n/usr/bin/fish\n\
+                    /usr/bin/zsh\n/usr/bin/git-shell\n/sbin/nologin\n/usr/bin/xonsh\n";
+        let shells = unix_shells(text, |p| p != Path::new("/usr/bin/xonsh"));
+        let names: Vec<&str> = shells.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["bash", "fish", "sh", "zsh"]);
+        assert_eq!(shells[0].program, Path::new("/bin/bash"));
+        assert_eq!(shells[1].args, ["-l"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn starts_a_chosen_shell() {
+        let shell = Shell {
+            name: "sh".into(),
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "echo chosen-shell".into()],
+        };
+        assert!(shell.exists());
+        let terminal = Terminal::start_shell(Path::new("."), &shell, 5, 40).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !terminal.text().contains("chosen-shell") && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(terminal.text().contains("chosen-shell"));
     }
 
     /// Wie ConPTY unter Windows beim Start: ein Programm fragt nach der

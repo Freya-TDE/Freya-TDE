@@ -45,3 +45,9 @@ Check, Clippy, Format, Test, Update, Doc and SQLx – see [chapter 4](04-windows
 **Messages → Terminal** (Ctrl+Shift+T) is a real terminal with the user's shell in the project folder:
 colours, full-screen programs (`less`, `htop`, `vim`), dead keys and input methods, mouse selection, several
 terminals in tabs.
+
+Which shell starts is set in **File → Settings → Terminal**: "System" (default: `$SHELL` on Linux/macOS,
+`cmd` on Windows) or one of the shells found – on Linux/macOS everything in `/etc/shells` (bash, zsh, fish …),
+on Windows cmd, Windows PowerShell, PowerShell 7, Git Bash and WSL where installed. The **▾** button next to
+"+ New" opens a single terminal with another shell without changing the setting; the tab names the shell
+("2: fish").

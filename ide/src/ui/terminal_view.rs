@@ -102,6 +102,8 @@ type Selection = ((u16, u16), (u16, u16));
 pub struct TerminalView {
     pub canvas: RnclCanvas,
     terminal: RefCell<Option<Terminal>>,
+    /// The shell of this terminal; `None` = the system's shell.
+    shell: Option<crate::terminal::Shell>,
     /// Terminal version last drawn.
     drawn: Cell<u64>,
     /// Width and height of a cell.
@@ -111,13 +113,14 @@ pub struct TerminalView {
 }
 
 impl TerminalView {
-    pub fn build(page: &RnclPanel) -> Self {
+    pub fn build(page: &RnclPanel, shell: Option<crate::terminal::Shell>) -> Self {
         let canvas = RnclCanvas::new(page);
         let m = ruf::measure_text("MMMMMMMMMM", FONT, false, true);
         let cell = ((m.width / 10).max(1), m.height.max(1));
         Self {
             canvas,
             terminal: RefCell::new(None),
+            shell,
             drawn: Cell::new(u64::MAX),
             cell: Cell::new(cell),
             selection: Cell::new(None),
@@ -146,7 +149,10 @@ impl TerminalView {
             return;
         }
         let (rows, cols) = self.grid();
-        let terminal = Terminal::start(dir, rows, cols);
+        let terminal = match &self.shell {
+            Some(shell) => Terminal::start_shell(dir, shell, rows, cols),
+            None => Terminal::start(dir, rows, cols),
+        };
         match terminal {
             Ok(t) => *self.terminal.borrow_mut() = Some(t),
             Err(e) => {

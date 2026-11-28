@@ -46,6 +46,10 @@ pub struct SettingsWindow {
     language_hint: RnclLabel,
     theme: RnclComboBox,
     method_order: RnclComboBox,
+    /// Shell for new terminals: entry 0 = the system's shell.
+    shell: RnclComboBox,
+    /// The shells behind `shell` (entry 0 = `None`).
+    shells: RefCell<Vec<Option<crate::terminal::Shell>>>,
     general_labels: Vec<RnclLabel>,
     // KI
     profiles: RnclListBox,
@@ -106,6 +110,7 @@ impl SettingsWindow {
             label(p, &tr!("settings.language")),
             label(p, &tr!("settings.appearance")),
             label(p, &tr!("settings.new_methods")),
+            label(p, &tr!("settings.shell")),
         ];
         let base_dir = RnclTextField::new(p);
         base_dir.set_placeholder(&tr!("settings.work_dir_placeholder"));
@@ -125,6 +130,15 @@ impl SettingsWindow {
         method_order
             .widget()
             .set_tool_tip(&tr!("settings.new_methods_tip"));
+        let shell = RnclComboBox::new(p);
+        shell.widget().set_tool_tip(&tr!("settings.shell_tip"));
+        let mut shells: Vec<Option<crate::terminal::Shell>> = vec![None];
+        shells.extend(
+            crate::terminal::available_shells()
+                .into_iter()
+                .skip(1)
+                .map(Some),
+        );
 
         // KI: in einer Bildlauffläche, damit nichts aus dem Fenster läuft.
         let ai_scroll = RnclScrollView::new(&ai);
@@ -185,6 +199,8 @@ impl SettingsWindow {
             language_hint,
             theme,
             method_order,
+            shell,
+            shells: RefCell::new(shells),
             general_labels,
             profiles,
             add,
@@ -254,7 +270,7 @@ impl SettingsWindow {
         let line = |i: i32| p + i * (ROW + GAP);
 
         // Allgemein
-        for (l, i) in self.general_labels.iter().zip([0, 2, 4, 5]) {
+        for (l, i) in self.general_labels.iter().zip([0, 2, 4, 5, 6]) {
             l.set_geometry(p, line(i), LABEL_W, ROW);
         }
         // Natürliche Breite des Knopfs: feste 34 px waren unter GTK zu schmal, er ragte
@@ -270,6 +286,7 @@ impl SettingsWindow {
         self.language_hint.set_geometry(fx, line(3), fw, ROW);
         self.theme.set_geometry(fx, line(4), fw, ROW);
         self.method_order.set_geometry(fx, line(5), fw, ROW);
+        self.shell.set_geometry(fx, line(6), fw, ROW);
 
         // KI: links die Profile, rechts das gewählte Profil – alles im
         // Inhalt der Bildlauffläche (schmaler um die Bildlaufleiste).
@@ -352,6 +369,24 @@ impl SettingsWindow {
         let order = MethodOrder::ALL.iter().position(|x| *x == s.method_order);
         self.method_order
             .set_current_index(order.unwrap_or(0) as i32);
+        {
+            // Eine gespeicherte Shell, die es hier nicht (mehr) gibt, bleibt wählbar.
+            let mut shells = self.shells.borrow_mut();
+            if s.terminal_shell.is_some() && !shells.contains(&s.terminal_shell) {
+                shells.push(s.terminal_shell.clone());
+            }
+            let system = crate::terminal::Shell::system().name;
+            let names: Vec<String> = shells
+                .iter()
+                .map(|shell| match shell {
+                    None => tr!("settings.shell_system", name = system),
+                    Some(shell) => shell.name.clone(),
+                })
+                .collect();
+            self.shell.set_items(&names);
+            let index = shells.iter().position(|x| *x == s.terminal_shell);
+            self.shell.set_current_index(index.unwrap_or(0) as i32);
+        }
 
         let names: Vec<String> = s.ai.profiles.iter().map(|p| p.name.clone()).collect();
         self.profiles.set_items(&names);
@@ -781,6 +816,18 @@ pub fn connect(ide: &Rc<Ide>) {
                 w.edit.borrow_mut().settings.method_order = *order;
             }
         }));
+    w.shell.on_current_index_changed(with(ide, |ide, i: i32| {
+        let w = &ide.settings_window;
+        if w.filling.get() {
+            return;
+        }
+        let chosen = usize::try_from(i)
+            .ok()
+            .and_then(|i| w.shells.borrow().get(i).cloned());
+        if let Some(shell) = chosen {
+            w.edit.borrow_mut().settings.terminal_shell = shell;
+        }
+    }));
     w.profiles
         .on_current_index_changed(with(ide, |ide, i: i32| {
             let w = &ide.settings_window;

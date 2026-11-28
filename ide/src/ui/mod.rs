@@ -1452,10 +1452,23 @@ impl Ide {
     /// Opens another terminal (own shell, own tab) in the project folder and
     /// shows it; returns its index.
     pub fn new_terminal(&self) -> usize {
+        // Die Shell aus den Einstellungen, wenn es sie noch gibt.
+        let shell = self
+            .settings
+            .borrow()
+            .terminal_shell
+            .clone()
+            .filter(crate::terminal::Shell::exists);
+        self.new_terminal_with(shell)
+    }
+
+    /// Opens another terminal with `shell` (`None` = the system's shell);
+    /// returns its index.
+    pub fn new_terminal_with(&self, shell: Option<crate::terminal::Shell>) -> usize {
         let Some(ide) = self.me.upgrade() else {
             return 0;
         };
-        let view = panel::add_terminal(&ide);
+        let view = panel::add_terminal(&ide, shell);
         view.ensure_started(&self.terminal_dir());
         view.canvas.widget().focus();
         self.panel.terminals.count() - 1

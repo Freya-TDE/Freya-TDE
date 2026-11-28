@@ -45,3 +45,9 @@ Check, Clippy, Format, Test, Update, Doku und SQLx – siehe [Kapitel 4](04-fens
 **Meldungen → Terminal** (Strg+Umschalt+T) ist ein echtes Terminal mit der Shell des Nutzers im
 Projektordner: Farben, Vollbildprogramme (`less`, `htop`, `vim`), tote Tasten und Eingabemethoden,
 Mausauswahl, mehrere Terminals in Reitern.
+
+Welche Shell startet, legt **Datei → Einstellungen → Terminal** fest: „System“ (Vorgabe: `$SHELL` unter
+Linux/macOS, `cmd` unter Windows) oder eine der gefundenen Shells – unter Linux/macOS alles aus `/etc/shells`
+(bash, zsh, fish …), unter Windows cmd, Windows PowerShell, PowerShell 7, Git Bash und WSL, soweit
+installiert. Der Knopf **▾** neben „+ Neu“ öffnet ein einzelnes Terminal mit einer anderen Shell, ohne die
+Einstellung zu ändern; der Reiter nennt die Shell („2: fish“).
