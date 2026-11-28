@@ -654,7 +654,15 @@ mod tests {
             let ct = base.join(dir).join("bin/ct-editor");
             std::fs::create_dir_all(ct.parent().unwrap()).unwrap();
             std::fs::write(&ct, "").unwrap();
-            assert_eq!(installed_ct_editor(&exe, "ct-editor"), Some(ct));
+            // macOS und Windows unterscheiden Groß-/Kleinschreibung im Dateisystem
+            // standardmäßig nicht: dort findet schon der erste Name den Ordner.
+            let found = installed_ct_editor(&exe, "ct-editor").expect("found");
+            assert!(
+                found
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&ct.to_string_lossy()),
+                "{found:?} != {ct:?}"
+            );
             std::fs::remove_dir_all(base.join(dir)).unwrap();
         }
 
