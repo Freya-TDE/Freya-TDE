@@ -11,7 +11,7 @@ changes over.
 
 | Setting | Effect |
 |---|---|
-| Working directory | start folder of the file dialogs and the new-project wizard, e.g. `~/DevArea/RUST` (empty = home folder) |
+| Working directory | start folder of the file dialogs and the new-project wizard, e.g. `~/Projects/rust` (empty = home folder) |
 | Language | System, Deutsch, English – for Freya TDE and the CT-Editor, applies from the next start; "System" means German with a German system language, otherwise English |
 | Appearance | System (default), Light, Dark – for Freya TDE and the CT-Editor |
 | New methods | where code completion puts new methods: after the calling one, alphabetically, at the end |

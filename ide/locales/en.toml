@@ -492,6 +492,14 @@ delete_branch = "Delete Branch"
 delete_question = "Delete {name}?"
 delete_anyway = "{detail}\n\nDelete anyway?"
 
+[git.tool]
+goto_head = "Go to current commit"
+fetch_all = "Fetch (all remotes)"
+pull = "Pull"
+push = "Push"
+refresh = "Refresh"
+view_menu = "View …"
+
 [git.sub]
 commit = "Commit"
 changes = "Changes"
