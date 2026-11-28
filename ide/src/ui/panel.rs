@@ -70,7 +70,11 @@ pub struct PanelWindow {
 pub struct Terminals {
     pub tabs: RnclTabView,
     add: RnclButton,
+    /// Menu for a new terminal with another shell.
+    choose: RnclButton,
     close: RnclButton,
+    /// Shells of this system (for the menu of `choose`).
+    pub shells: Vec<crate::terminal::Shell>,
     /// One view per inner tab, in tab order.
     pub views: RefCell<Vec<Rc<TerminalView>>>,
     /// Number for the next terminal's title ("1: bash", "2: bash" …).
@@ -132,8 +136,10 @@ impl PanelWindow {
         text.set_monospace(true);
 
         let terminals = Terminals {
-            add: RnclButton::new(&terminal, "+ Neu"),
-            close: RnclButton::new(&terminal, "✕ Beenden"),
+            add: RnclButton::new(&terminal, &tr!("panel.terminal_new")),
+            choose: RnclButton::new(&terminal, "▾"),
+            close: RnclButton::new(&terminal, &tr!("panel.terminal_close")),
+            shells: crate::terminal::available_shells(),
             tabs: RnclTabView::new(&terminal),
             views: RefCell::new(Vec::new()),
             next: Cell::new(1),
@@ -195,14 +201,30 @@ impl PanelWindow {
             });
         }
         {
-            let (add, close, inner) = (
+            terminals
+                .choose
+                .widget()
+                .set_tool_tip(&tr!("panel.terminal_choose"));
+            let (add, choose, close, inner) = (
                 terminals.add.clone(),
+                terminals.choose.clone(),
                 terminals.close.clone(),
                 terminals.tabs.clone(),
             );
             terminal.widget().on_resized(move |width, height| {
-                add.set_geometry(MARGIN, MARGIN, 80, ROW - 4);
-                close.set_geometry(80 + 2 * MARGIN, MARGIN, 110, ROW - 4);
+                // Natürliche Breiten: die Texte sind je Sprache verschieden lang.
+                let natural = |button: &RnclButton, min: i32| {
+                    button.widget().adjust_size();
+                    button.widget().size().width.max(min)
+                };
+                let (add_w, choose_w, close_w) = (
+                    natural(&add, 80),
+                    natural(&choose, 30),
+                    natural(&close, 110),
+                );
+                add.set_geometry(MARGIN, MARGIN, add_w, ROW - 4);
+                choose.set_geometry(MARGIN + add_w, MARGIN, choose_w, ROW - 4);
+                close.set_geometry(2 * MARGIN + add_w + choose_w, MARGIN, close_w, ROW - 4);
                 inner.set_geometry(0, ROW + MARGIN, width, (height - ROW - MARGIN).max(0));
             });
         }
@@ -498,6 +520,18 @@ pub fn connect(ide: &Rc<Ide>) {
     terminals.add.on_clicked(with0(ide, |ide| {
         ide.new_terminal();
     }));
+    terminals.choose.on_clicked(with0(ide, |ide| {
+        let terminals = &ide.panel.terminals;
+        let menu = terminals
+            .shells
+            .iter()
+            .enumerate()
+            .fold(Menu::new(), |menu, (i, shell)| {
+                menu.item(&format!("term.shell.{i}"), &shell.name, None)
+            });
+        let height = terminals.choose.widget().size().height;
+        terminals.choose.widget().popup_menu(&menu, 0, height);
+    }));
     terminals
         .close
         .on_clicked(with0(ide, |ide| ide.close_terminal()));
@@ -529,20 +563,32 @@ pub fn connect(ide: &Rc<Ide>) {
                 ide.new_terminal();
             }
             "term.close" => ide.close_terminal(),
-            _ => {}
+            other => {
+                let shell = other
+                    .strip_prefix("term.shell.")
+                    .and_then(|i| i.parse::<usize>().ok())
+                    .and_then(|i| ide.panel.terminals.shells.get(i).cloned());
+                if let Some(shell) = shell {
+                    ide.new_terminal_with(Some(shell));
+                }
+            }
         }));
 }
 
 /// Adds a terminal tab with its own view and wires it; returns its view.
 /// The shell is started by the caller.
-pub(super) fn add_terminal(ide: &Rc<Ide>) -> Rc<TerminalView> {
+pub(super) fn add_terminal(
+    ide: &Rc<Ide>,
+    shell: Option<crate::terminal::Shell>,
+) -> Rc<TerminalView> {
     let terminals = &ide.panel.terminals;
     let number = terminals.next.get();
     terminals.next.set(number + 1);
-    let page = terminals
-        .tabs
-        .add_tab(&format!("{number}: {}", shell_name()));
-    let view = Rc::new(TerminalView::build(&page));
+    let name = shell
+        .as_ref()
+        .map_or_else(|| crate::terminal::Shell::system().name, |s| s.name.clone());
+    let page = terminals.tabs.add_tab(&format!("{number}: {name}"));
+    let view = Rc::new(TerminalView::build(&page, shell));
     {
         let canvas = view.canvas.clone();
         page.widget().on_resized(move |width, height| {
@@ -601,16 +647,4 @@ pub(super) fn remove_terminal(terminals: &Terminals) -> Option<Rc<TerminalView>>
     let view = terminals.views.borrow_mut().remove(i);
     terminals.tabs.remove_tab(index);
     Some(view)
-}
-
-/// The shell's program name for tab titles ("bash", "zsh", "cmd" …).
-fn shell_name() -> String {
-    let var = if cfg!(windows) { "COMSPEC" } else { "SHELL" };
-    std::env::var_os(var)
-        .and_then(|shell| {
-            std::path::Path::new(&shell)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-        })
-        .unwrap_or_else(|| if cfg!(windows) { "cmd" } else { "sh" }.into())
 }

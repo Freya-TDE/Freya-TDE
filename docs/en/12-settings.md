@@ -15,6 +15,7 @@ changes over.
 | Language | System, Deutsch, English – for Freya TDE and the CT-Editor, applies from the next start; "System" means German with a German system language, otherwise English |
 | Appearance | System (default), Light, Dark – for Freya TDE and the CT-Editor |
 | New methods | where code completion puts new methods: after the calling one, alphabetically, at the end |
+| Terminal | shell for new terminals: System or one found (bash, zsh, fish …; Windows: cmd, PowerShell, PowerShell 7, Git Bash, WSL) |
 
 ## AI
 

@@ -430,6 +430,9 @@ pub struct Settings {
     /// Where the code completion puts new methods.
     #[serde(default)]
     pub method_order: crate::codetools::MethodOrder,
+    /// Shell for new terminals; `None` = the system's shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_shell: Option<crate::terminal::Shell>,
     #[serde(default)]
     pub ai: AiSettings,
 }
