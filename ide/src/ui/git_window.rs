@@ -34,7 +34,7 @@ const MIN_PART: i32 = 60;
 
 /// The commit shortcut as the user presses it (RUF maps Ctrl to Cmd on macOS).
 /// Keys for a commit (Ctrl+Enter, on macOS ⌘+Enter) in the language.
-fn commit_key() -> String {
+pub(super) fn commit_key() -> String {
     if cfg!(target_os = "macos") {
         "⌘+Enter".to_owned()
     } else {
@@ -461,8 +461,9 @@ impl GitWindow {
         let graph_title = RnclLabel::new(&body, "<b>Graph</b>");
         let graph_refs = icon_button(&body, "⎇ Auto", &tr!("git.refs_tip"));
         let graph_tools = [
-            // ⊙ statt ◎: ◎ fehlt in den macOS-Schriften.
-            ("⊙", "git.goto_head"),
+            // ◉ (wie ▾ aus „Geometric Shapes“): ◎ und ⊙ fehlen in den Schriften, die GTK unter
+            // macOS nimmt (geprüft 28.11.2026 auf macOS 27, Homebrew-GTK 4.24).
+            ("◉", "git.goto_head"),
             ("⤓", "git.fetch_all"),
             ("↓", "git.pull"),
             ("↑", "git.push"),
