@@ -124,12 +124,14 @@ impl Desktop {
             (window::CODE, visible_at(283, 222, 820, 400)),
             (window::PROJECT, visible_at(1123, 222, 300, 330)),
             (window::PROJECT_MANAGER, visible_at(1143, 242, 300, 330)),
+            // Die Fenster, die erst auf Wunsch erscheinen, im freien Streifen
+            // rechts neben allem (Hauptfenster bis x = 1423).
             // Erst auf Wunsch sichtbar (Fenster → Quellcodeverwaltung).
             (
                 window::GIT,
                 Place {
                     visible: false,
-                    ..Place::at(760, 160, 420, 720)
+                    ..visible_at(1440, 0, 420, 720)
                 },
             ),
             // Erscheint beim Debuggen (Start → Starten).
@@ -137,7 +139,7 @@ impl Desktop {
                 window::DEBUGGER,
                 Place {
                     visible: false,
-                    ..Place::at(1120, 200, 420, 700)
+                    ..visible_at(1440, 0, 420, 700)
                 },
             ),
             (
@@ -152,7 +154,7 @@ impl Desktop {
                 window::DATABASE,
                 Place {
                     visible: false,
-                    ..Place::at(1160, 200, 380, 600)
+                    ..visible_at(1440, 0, 380, 600)
                 },
             ),
             // Fenster → KI (oder per Einstellung beim Start).
@@ -160,7 +162,7 @@ impl Desktop {
                 window::AI,
                 Place {
                     visible: false,
-                    ..Place::at(1160, 200, 440, 720)
+                    ..visible_at(1440, 0, 440, 720)
                 },
             ),
         ];
@@ -178,15 +180,25 @@ impl Desktop {
         }
     }
 
-    /// Place of a window (standard place if none is stored).
+    /// Place of a window (standard place if none is stored). A stored place
+    /// without a position – a window that was never shown is saved with its
+    /// size only – takes the standard position; otherwise Windows put it
+    /// anywhere, e.g. over the main window (debugger, found 05.12.2026).
     pub fn place(&self, name: &str) -> Place {
-        self.windows.get(name).copied().unwrap_or_else(|| {
-            Self::standard()
-                .windows
-                .get(name)
-                .copied()
-                .unwrap_or(Place::at(100, 100, 600, 400))
-        })
+        let standard = Self::standard()
+            .windows
+            .get(name)
+            .copied()
+            .unwrap_or(Place::at(100, 100, 600, 400));
+        match self.windows.get(name).copied() {
+            Some(place) if place.x.is_none() || place.y.is_none() => Place {
+                x: standard.x,
+                y: standard.y,
+                ..place
+            },
+            Some(place) => place,
+            None => standard,
+        }
     }
 
     pub fn set(&mut self, name: &str, place: Place) {
@@ -247,5 +259,27 @@ mod tests {
         // Visible frame in the top left corner (Windows: minus GTK's shadow).
         let corner = if cfg!(windows) { (-14, -12) } else { (0, 0) };
         assert_eq!((main.x, main.y), (Some(corner.0), Some(corner.1)));
+    }
+
+    #[test]
+    fn stored_size_without_position_takes_the_standard_position() {
+        let mut desktop = Desktop::default();
+        desktop.set(
+            window::DEBUGGER,
+            Place {
+                x: None,
+                y: None,
+                width: 420,
+                height: 700,
+                visible: false,
+            },
+        );
+        let standard = Desktop::standard().place(window::DEBUGGER);
+        let place = desktop.place(window::DEBUGGER);
+        assert_eq!((place.x, place.y), (standard.x, standard.y));
+        assert_eq!(
+            (place.width, place.height, place.visible),
+            (420, 700, false)
+        );
     }
 }

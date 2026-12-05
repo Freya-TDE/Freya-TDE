@@ -9,6 +9,8 @@
 //! wieder trennen.*
 
 use crate::tr;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use rncl::prelude::*;
@@ -19,6 +21,13 @@ use super::Ide;
 pub const GRIP: i32 = 20;
 /// Prefix of the drag text of a grip.
 const DRAG: &str = "freya-view:";
+
+thread_local! {
+    /// Where a pane's own window was before it was docked: undocking puts it
+    /// back there. Without it Windows showed the window again at a default
+    /// place (over the main window's palette, found 05.12.2026).
+    static UNDOCKED_AT: RefCell<HashMap<String, ruf::Point>> = RefCell::new(HashMap::new());
+}
 
 /// The dockable content of a tool window.
 pub struct DockPane {
@@ -156,6 +165,11 @@ impl Ide {
         g.root.widget().set_parent(page.widget());
         follow(&page, &g.root);
         h.tabs.set_current_index(h.tabs.tab_count() - 1);
+        if g_window.widget().is_visible()
+            && let Some(p) = g_window.screen_position()
+        {
+            UNDOCKED_AT.with(|u| u.borrow_mut().insert(guest.to_owned(), p));
+        }
         g_window.hide();
         h_window.show();
         self.docked.borrow_mut().insert(guest.to_owned(), host);
@@ -178,6 +192,16 @@ impl Ide {
             h.tabs.remove_tab(index as i32);
         }
         g_window.show();
+        // Wieder dorthin, wo das Fenster vor dem Andocken stand – sonst die
+        // gespeicherte Lage (beim Start schon angedockt).
+        let place = self.desktop.borrow().place(guest);
+        let at = UNDOCKED_AT
+            .with(|u| u.borrow_mut().remove(guest))
+            .map(|p| (p.x, p.y))
+            .or(place.x.zip(place.y));
+        if let Some((x, y)) = at {
+            g_window.set_screen_position(x, y);
+        }
         // Nur noch der eigene Inhalt: wieder ohne Reiter.
         if !self.docked.borrow().values().any(|v| *v == host) {
             h.root.widget().set_parent(h_window.widget());

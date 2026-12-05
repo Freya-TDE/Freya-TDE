@@ -831,16 +831,19 @@ impl std::fmt::Debug for Git {
 impl Git {
     /// The repository `dir` belongs to.
     pub fn open(dir: &Path) -> Result<Self, GitError> {
-        let output = run_git(dir, &["rev-parse", "--show-toplevel"], None, None)?;
+        // `--show-cdup` (Weg nach oben, relativ) statt `--show-toplevel`: ein
+        // git aus MSYS2/Cygwin meldet den Ordner als POSIX-Pfad (`/c/…`, `/tmp/…`),
+        // den Windows-Programme nicht verstehen.
+        let output = run_git(dir, &["rev-parse", "--show-cdup"], None, None)?;
         if !output.success {
             return Err(GitError::new(
                 "not_a_repository",
                 format!("{} liegt in keinem Git-Repository.", dir.display()),
             ));
         }
-        let root = PathBuf::from(output.stdout.trim());
+        let root = dir.join(output.stdout.trim());
         Ok(Self {
-            root: root.canonicalize().unwrap_or(root),
+            root: crate::files::canonical(&root),
             askpass: None,
             output: None,
         })
@@ -899,7 +902,7 @@ impl Git {
 
     /// Path of a file relative to the repository (`None` if outside).
     pub fn relative(&self, path: &Path) -> Option<String> {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let path = crate::files::canonical(path);
         let relative = path.strip_prefix(&self.root).ok()?;
         Some(
             relative
@@ -1140,9 +1143,10 @@ impl Git {
                 .any(|f| f.path == path && f.unstaged == Some(Change::Untracked));
         let output = if untracked {
             // Unterschied zu „nichts“: Exit-Code 1 heißt hier „verschieden“.
-            let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+            // `/dev/null` kennt git selbst auf allen Systemen (auch Git für
+            // Windows); „NUL“ verstand ein git aus MSYS2 nicht.
             self.git(
-                &["diff", "--no-index", "--no-color", "--", null, path],
+                &["diff", "--no-index", "--no-color", "--", "/dev/null", path],
                 None,
             )?
             .stdout
@@ -1525,7 +1529,9 @@ impl Git {
             }
             GitOp::StashApply { index, pop } => {
                 self.check_stash(*index, &mut issues)?;
-                let name = format!("stash@{{{index}}}");
+                // Die Nummer statt `stash@{n}`: ein git aus MSYS2 entfernt die
+                // geschweiften Klammern aus Argumenten (seit git 2.11 gleichwertig).
+                let name = index.to_string();
                 commands.push(cmd(
                     &["stash", if *pop { "pop" } else { "apply" }, &name],
                     &[],
@@ -1533,7 +1539,7 @@ impl Git {
             }
             GitOp::StashDrop { index } => {
                 self.check_stash(*index, &mut issues)?;
-                commands.push(cmd(&["stash", "drop", &format!("stash@{{{index}}}")], &[]));
+                commands.push(cmd(&["stash", "drop", &index.to_string()], &[]));
             }
             GitOp::CreateTag { name, message } => {
                 let valid = !name.starts_with('-')

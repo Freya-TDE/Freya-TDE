@@ -59,7 +59,7 @@ fn git_round_trip() {
     // Neues Repository: noch kein Commit.
     let dir = base.join("work");
     let git = Git::init(&dir).unwrap();
-    assert_eq!(git.root(), dir.canonicalize().unwrap());
+    assert_eq!(git.root(), freya_tde::files::canonical(&dir));
     assert_eq!(
         std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
         "/target\n"

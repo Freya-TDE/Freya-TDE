@@ -493,7 +493,9 @@ fn main() {
     mouse(&surface, MouseAction::DoubleClicked, button.center());
     assert_eq!(
         ide.code_file(),
-        Some(project_dir.join("src/main_form.rs").canonicalize().unwrap()),
+        Some(freya_tde::files::canonical(
+            &project_dir.join("src/main_form.rs")
+        )),
         "Code-Editor zeigt die Formulardatei"
     );
     let source = std::fs::read_to_string(project_dir.join("src/main_form.rs")).unwrap();
@@ -532,7 +534,7 @@ fn main() {
     .unwrap();
     assert!(paths(&ide.project_files()).contains(&"src/util.rs".to_owned()));
     ide.open_project_file("src/util.rs");
-    let util = project_dir.join("src/util.rs").canonicalize().unwrap();
+    let util = freya_tde::files::canonical(&project_dir.join("src/util.rs"));
     assert_eq!(ide.code_file().as_ref(), Some(&util));
     // Umbenennen: der offene Reiter zieht mit.
     ide.file_op(&FileOp::Rename {
@@ -540,7 +542,7 @@ fn main() {
         to: "src/helpers.rs".into(),
     })
     .unwrap();
-    let helpers = project_dir.join("src/helpers.rs").canonicalize().unwrap();
+    let helpers = freya_tde::files::canonical(&project_dir.join("src/helpers.rs"));
     assert_eq!(ide.code_file().as_ref(), Some(&helpers));
     assert_eq!(ide.code_text(&helpers).unwrap(), "pub fn util() {}\n");
     // Projektdatei und Formulare sind geschützt.
@@ -561,7 +563,9 @@ fn main() {
     ide.open_project_file("src/main_form.ftdr");
     assert_eq!(
         ide.code_file(),
-        Some(project_dir.join("src/main_form.rs").canonicalize().unwrap())
+        Some(freya_tde::files::canonical(
+            &project_dir.join("src/main_form.rs")
+        ))
     );
     println!("test project_files ... ok");
 
@@ -575,7 +579,7 @@ fn main() {
         .unwrap();
         ide.open_project_file(&format!("src/{name}.rs"));
     }
-    let a = project_dir.join("src/a.rs").canonicalize().unwrap();
+    let a = freya_tde::files::canonical(&project_dir.join("src/a.rs"));
     if let Some(dir) = std::env::var_os("FREYA_TDE_SHOT").map(std::path::PathBuf::from) {
         pump_until(1, || false);
         ide.screenshots(&dir.join("code-tabs"));
@@ -711,7 +715,19 @@ fn main() {
                 .code_marks(&file)
                 .iter()
                 .any(|m| m.line == line && m.kind == MarkKind::Error)),
-            "Fehlermarke in Zeile {line}"
+            "Fehlermarke in Zeile {line}; Marken: {:?}; Probleme: {:?}; rust-analyzer: {}",
+            ide.code_marks(&file)
+                .iter()
+                .map(|m| (m.line, m.kind))
+                .collect::<Vec<_>>(),
+            ide.problems(),
+            ide.output()
+                .text(freya_tde::output::channel::RUST_ANALYZER)
+                .lines()
+                .rev()
+                .take(15)
+                .collect::<Vec<_>>()
+                .join(" | ")
         );
         // Dieselben Fehler stehen in den Problemen (Panel „Probleme“).
         let problems = ide.problems();
@@ -819,7 +835,7 @@ fn main() {
             "fn main() {\n    let x = 41;\n    let y = x + 1;\n    println!(\"y = {y}\");\n}\n",
         )
         .unwrap();
-        let main_rs = main_rs.canonicalize().unwrap();
+        let main_rs = freya_tde::files::canonical(&main_rs);
         let plan = ide.plan_projects_from_cargo(&demo_dir, false).unwrap();
         let demo = ide.create_projects_from_cargo(&plan).unwrap()[0].clone();
         ide.open_project(&demo);
@@ -1249,8 +1265,8 @@ fn main() {
         let created = ide.create_project(&ide.wizard_request()).unwrap();
         assert_eq!(created.ptdr, home.join("werkstatt/werkstatt.ptdr"));
         assert_eq!(
-            ide.session().project_dir().unwrap().canonicalize().unwrap(),
-            home.join("werkstatt").canonicalize().unwrap()
+            freya_tde::files::canonical(&ide.session().project_dir().unwrap()),
+            freya_tde::files::canonical(&home.join("werkstatt"))
         );
         let forms: Vec<String> = ide
             .session()

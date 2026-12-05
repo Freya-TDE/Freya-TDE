@@ -47,6 +47,9 @@ pub struct FormLayout {
     pub height: i32,
     /// Widgets depth-first (parents before children), then tray components.
     pub items: Vec<LayoutItem>,
+    /// Padding the theme draws in containers without their own layout
+    /// (Linux 12, Windows 10): a container that gets a layout starts from it.
+    pub theme_padding: i32,
 }
 
 impl FormLayout {
@@ -710,6 +713,7 @@ pub fn layout(form: &Form, registry: &TypeRegistry, theme: &Theme) -> FormLayout
             width,
             height: bottom,
             items: layouter.items,
+            theme_padding: theme.padding,
         };
     }
     let items = tray_items(form, theme, margin, bottom, Some(width - margin));
@@ -723,6 +727,7 @@ pub fn layout(form: &Form, registry: &TypeRegistry, theme: &Theme) -> FormLayout
         width,
         height,
         items: layouter.items,
+        theme_padding: theme.padding,
     }
 }
 
@@ -760,6 +765,7 @@ pub fn tray(form: &Form, theme: &Theme) -> FormLayout {
             width: 0,
             height: 0,
             items: Vec::new(),
+            theme_padding: theme.padding,
         };
     }
     let items = tray_items(form, theme, theme.spacing, 0, None);
@@ -767,6 +773,7 @@ pub fn tray(form: &Form, theme: &Theme) -> FormLayout {
         width: items.last().map_or(0, |i| i.rect.right() + theme.spacing),
         height: theme.tray_height,
         items,
+        theme_padding: theme.padding,
     }
 }
 

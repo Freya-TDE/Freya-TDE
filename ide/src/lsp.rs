@@ -140,7 +140,9 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
         [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => text[1..].to_owned(),
         _ => text,
     };
-    Some(PathBuf::from(text))
+    // Wie die übrigen Pfade der IDE (rust-analyzer meldet unter Windows
+    // `c:/…` – so stand es auch unter „Probleme“).
+    Some(crate::files::canonical(&PathBuf::from(text)))
 }
 
 /// How the server counts columns.
