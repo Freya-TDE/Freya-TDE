@@ -17,6 +17,21 @@
 Freya TDE sucht den CT-Editor in dieser Reihenfolge: `FREYA_TDE_CT_EDITOR`, neben `freya-tde`, als eigenes
 Programm neben dem Freya-Ordner (so legt der DS-Launcher beide ab), im `PATH`.
 
+### Voraussetzungen mit dem DS-Launcher
+
+Den DS-Launcher selbst gibt es auf [catalog.dragon-software.net](https://catalog.dragon-software.net) (ein
+Befehl im Terminal bzw. in PowerShell). Sein Reiter „Voraussetzungen“ zeigt, was Freya TDE zum Arbeiten
+braucht, und richtet Fehlendes ein: rust-analyzer per Klick, den Debugger (lldb-dap aus LLVM) über die
+Paketverwaltung des Systems – der Befehl steht zum Kopieren oder Ausführen da. Versteckte Abhängigkeiten
+erkennt er mit: lldb-dap startet unter Windows nur mit Python, also bietet er danach Python an.
+Aufgenommen auf einem frischen Windows 11:
+
+![DS-Launcher, Voraussetzungen vorher: rust-analyzer und Debugger fehlen](../images/launcher-prerequisites-before.png)
+
+![lldb-dap ist da, Python fehlt noch](../images/launcher-prerequisites-python.png)
+
+![Danach: alles eingerichtet](../images/launcher-prerequisites-after.png)
+
 ## Aus den Quellen bauen
 
 Gebaut wird mit Cargo – auf dem System, für das das Programm gedacht ist (GTK braucht die Bibliotheken des
