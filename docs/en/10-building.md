@@ -48,6 +48,6 @@ terminals in tabs.
 
 Which shell starts is set in **File → Settings → Terminal**: "System" (default: `$SHELL` on Linux/macOS,
 `cmd` on Windows) or one of the shells found – on Linux/macOS everything in `/etc/shells` (bash, zsh, fish …),
-on Windows cmd, Windows PowerShell, PowerShell 7, Git Bash and WSL where installed. The **▾** button next to
+on Windows cmd, Windows PowerShell, PowerShell 7, Git Bash (or MSYS2 Bash) and WSL (with a distribution installed) where installed. The **▾** button next to
 "+ New" opens a single terminal with another shell without changing the setting; the tab names the shell
 ("2: fish").

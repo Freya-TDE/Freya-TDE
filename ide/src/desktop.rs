@@ -67,6 +67,15 @@ pub struct Desktop {
     pub docked: BTreeMap<String, String>,
 }
 
+/// A standard place given by where the visible frame of the window sits.
+/// Windows: GTK draws the frame itself and the window position includes its
+/// invisible shadow (14 px left, 12 px top) – without subtracting it the main
+/// window would not sit flush in the top left corner.
+fn visible_at(x: i32, y: i32, width: i32, height: i32) -> Place {
+    let (dx, dy) = if cfg!(windows) { (14, 12) } else { (0, 0) };
+    Place::at(x - dx, y - dy, width, height)
+}
+
 /// The configuration directory of Freya TDE for this user. A folder of the
 /// old name (`freya-td`, before 02.11.2026) is taken over.
 pub fn config_dir() -> Option<PathBuf> {
@@ -98,16 +107,23 @@ impl Desktop {
     /// The arrangement on a first start: main window across the top, object
     /// inspector and structure left, designer in the middle, messages below,
     /// project right.
+    ///
+    /// Sizes are content sizes; title bar and menu bar come on top (under
+    /// Windows the title bar alone is 39 px). The rows leave room for that, so
+    /// nothing covers the palette of the main window and everything fits on a
+    /// 1920×1080 screen with a task bar (arrangement chosen by the user on
+    /// Windows 11, 05.12.2026). Positions are where the visible frame sits;
+    /// see [`visible_at`].
     pub fn standard() -> Self {
         let windows = [
-            (window::MAIN, Place::at(40, 40, 1100, 150)),
-            (window::STRUCTURE, Place::at(40, 200, 280, 260)),
-            (window::INSPECTOR, Place::at(40, 490, 280, 420)),
-            (window::DESIGNER, Place::at(340, 200, 800, 560)),
-            (window::MESSAGES, Place::at(340, 770, 800, 200)),
-            (window::CODE, Place::at(370, 230, 820, 600)),
-            (window::PROJECT, Place::at(1160, 200, 300, 330)),
-            (window::PROJECT_MANAGER, Place::at(1180, 220, 300, 330)),
+            (window::MAIN, visible_at(0, 0, 1423, 155)),
+            (window::STRUCTURE, visible_at(0, 223, 280, 220)),
+            (window::INSPECTOR, visible_at(0, 487, 280, 320)),
+            (window::DESIGNER, visible_at(320, 287, 800, 400)),
+            (window::MESSAGES, visible_at(282, 762, 1145, 243)),
+            (window::CODE, visible_at(283, 222, 820, 400)),
+            (window::PROJECT, visible_at(1123, 222, 300, 330)),
+            (window::PROJECT_MANAGER, visible_at(1143, 242, 300, 330)),
             // Erst auf Wunsch sichtbar (Fenster → Quellcodeverwaltung).
             (
                 window::GIT,
@@ -226,7 +242,10 @@ mod tests {
         let back: Desktop = toml::from_str(&text).unwrap();
         assert_eq!(back, desktop);
         assert_eq!(back.place(window::DESIGNER), Place::at(1, 2, 3, 4));
-        assert_eq!(Desktop::default().place(window::MAIN).width, 1100);
-        assert_eq!(Desktop::default().place(window::MAIN).height, 150);
+        let main = Desktop::default().place(window::MAIN);
+        assert_eq!((main.width, main.height), (1423, 155));
+        // Visible frame in the top left corner (Windows: minus GTK's shadow).
+        let corner = if cfg!(windows) { (-14, -12) } else { (0, 0) };
+        assert_eq!((main.x, main.y), (Some(corner.0), Some(corner.1)));
     }
 }

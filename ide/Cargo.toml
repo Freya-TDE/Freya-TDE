@@ -51,5 +51,6 @@ harness = false
 embed-resource = "3.0.12"
 
 [target.'cfg(windows)'.dependencies]
-# CLI-Ausgaben in die aufrufende Konsole (Programm ohne eigenes Konsolenfenster).
-windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
+# CLI-Ausgaben in die aufrufende Konsole (Programm ohne eigenes Konsolenfenster);
+# Registry: ist eine WSL-Distribution installiert (Shell-Liste des Terminals)?
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Registry"] }
