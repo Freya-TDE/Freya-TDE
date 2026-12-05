@@ -89,6 +89,9 @@ fn main() {
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("XDG_CONFIG_HOME", home.join("config"));
+        // Windows liest die Konfiguration aus %APPDATA% – ohne das schrieb
+        // der Test Projektliste, Sprache und Fensteranordnung des Nutzers.
+        std::env::set_var("APPDATA", home.join("config"));
         // Die Prüfungen erwarten die deutschen Texte.
         std::env::set_var("FREYA_TDE_LANG", "de");
         // Git ohne die Konfiguration des Nutzers.

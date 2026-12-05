@@ -29,6 +29,19 @@ Fensters steht in [`ide/README.md`](../../ide/README.md).
 
 ![Meldungen, Reiter Probleme](../images/messages-de.png)
 
+## Maximieren und Einrasten
+
+- **Hauptfenster maximieren:** Es wird so breit wie der Bildschirm und behält seine Höhe. Die Werkzeugfenster
+  links vom Designer/Code-Bereich rücken an den linken Rand, die rechts davon an den rechten. Die Meldungen
+  gehen an die Taskleiste (bzw. den unteren Rand), so breit wie der freie Bereich in der Mitte und hoch genug
+  für 7 Zeilen im Terminal. Designer und Code-Editor füllen den Platz zwischen Hauptfenster und Meldungen;
+  ihre Lage zueinander bleibt erhalten. Ein zweiter Klick stellt alles genau so wieder her, wie es vorher war.
+- **Einrasten:** Liegen Designer und Code-Editor auf dem Bildschirm des Hauptfensters, beginnen sie beim
+  Start an seiner Unterkante und reichen bis an die Meldungen, die an der Taskleiste liegen.
+- **Maximieren der anderen Fenster:** Werkzeugfenster und Meldungen lassen sich nicht maximieren, nur von
+  Hand vergrößern. Designer und Code-Editor maximieren normal, wenn sie allein auf einem anderen Bildschirm
+  liegen; auf dem Bildschirm des Hauptfensters ist Maximieren für sie aus.
+
 ## Struktur, Objektinspektor und KI zusammenlegen
 
 Die drei Fenster haben oben einen Griff („⠿ Struktur“, „⠿ Objektinspektor“, „⠿ KI“). Zieht man den Griff des einen auf

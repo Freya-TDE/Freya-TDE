@@ -128,6 +128,12 @@ impl TerminalView {
         }
     }
 
+    /// Height of the canvas for `rows` lines (with its padding).
+    pub fn rows_height(rows: i32) -> i32 {
+        let m = ruf::measure_text("MMMMMMMMMM", FONT, false, true);
+        rows * m.height.max(1) + 2 * PAD
+    }
+
     /// Rows and columns that fit into the canvas.
     fn grid(&self) -> (u16, u16) {
         let size = self.canvas.size();

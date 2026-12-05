@@ -194,6 +194,17 @@ Generierter Code gehört dem Nutzer. Jedes Plugin deklariert die Lizenz seines e
   kleines Rechteck): RUF schickt die Lage zusätzlich als `_NET_MOVERESIZE_WINDOW` mit Quelle „Pager“, die KWin
   wie ein Verschieben von Hand nimmt. Diagnose: `FREYA_TDE_DEBUG_WINDOWS=1`. Beim Start erscheint Code vor dem
   Designer (Designer obenauf).
+- Maximieren und Einrasten (05.12.2026, Entscheidung des Nutzers): Maximieren des Hauptfensters = volle
+  Breite, Höhe bleibt; Werkzeugfenster links vom Designer/Code-Bereich an den linken, rechts davon an den
+  rechten Bildschirmrand; Meldungen an die Taskleiste, so breit wie die Mitte und hoch für 7 Terminalzeilen;
+  Designer und Code-Editor füllen den Raum zwischen Hauptfenster und Meldungen (Lage zueinander bleibt);
+  zweiter Klick stellt alles exakt wieder her. Beim Start rasten Designer und Code-Editor so ein, wenn sie
+  auf dem Bildschirm des Hauptfensters liegen. Werkzeugfenster und Meldungen sind nicht maximierbar;
+  Designer und Code-Editor nur auf einem eigenen Bildschirm (Prüfung jede Sekunde). Logik ohne Oberfläche
+  `freya_tde::arrange`, Anschluss `ui/arranging.rs`. RUF 0.4.3: `window_frame`/`set_window_frame`
+  (sichtbares Rechteck ohne Schatten), `window_work_area` (ohne Taskleiste), `set_window_maximizable`,
+  `on_maximize_requested`, `set_window_shadow` (Windows: Fenster bis an die Kanten); unter macOS zoomt der
+  grüne Knopf statt Vollbild.
 - Hilfe → Tastenkürzel (02.11.2026): Seite mit allen Kürzeln je Fenster und Menü samt Erklärung, erzeugt aus den Menüdefinitionen (`ui::shortcuts`, auch als Daten).
 - Tastenkürzel (27.10.2026): Die Kürzel des Hauptmenüs gelten in allen IDE-Fenstern (RUF `inherit_menu_shortcuts`); das eigene Menü eines Fensters geht vor. Menükürzel gehen dem fokussierten Widget vor. Unter macOS ist `Ctrl` die Befehlstaste.
 - Projektfenster (26.10.2026): Datei-Manager mit dem Projektordner als Wurzel (ohne `target/`, `.git/`; `.gen.rs` und versteckte Dateien zuschaltbar). Logik ohne Oberfläche in `freya_tde::files` (Dateioperationen als JSON-Befehle mit Probelauf, stabile Codes). Löschen geht in den Papierkorb (Crate `trash`, MIT; unter macOS über `NSFileManager`, damit keine Finder-Berechtigung nötig ist), Projektdatei und Formulare sind geschützt. „Einbinden“ kopiert eine Datei von außen ins Projekt; `Cargo.toml` öffnet der CT-Editor (`--path`). Zweiter Reiter: Projekt-Manager (siehe dort).
