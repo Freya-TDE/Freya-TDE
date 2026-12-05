@@ -1701,6 +1701,7 @@ impl Ide {
     /// Back to the standard arrangement.
     pub fn reset_desktop(&self) {
         *self.desktop.borrow_mut() = Desktop::standard();
+        self.main.refit();
         self.restore_desktop();
     }
 

@@ -2,7 +2,7 @@
 //! Delphi) and status line.
 
 use crate::tr;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rncl::prelude::*;
@@ -24,7 +24,10 @@ const TAB_HEADER: i32 = if cfg!(windows) { 36 } else { 30 };
 /// Least height of the window's content: tools, tab row, one row of palette
 /// buttons, status line. Below it the palette page gets no size at all, so
 /// its own growing (`build_palette`) never starts – seen on Windows.
-const MIN_HEIGHT: i32 = MARGIN + TOOL_H + 4 + TAB_HEADER + ROW + 8 + MARGIN + STATUS;
+const MIN_HEIGHT: i32 = MARGIN + TOOL_H + 4 + TAB_HEADER + PALETTE_PAGE + MARGIN + STATUS;
+/// Height of a palette page: one row of buttons with 8 px above and below
+/// (with 4 px they touched the frame of the page in KDE's Breeze theme).
+const PALETTE_PAGE: i32 = ROW + 16;
 
 /// The palette tab "Snippets": drop-down with all snippets, buttons, and the
 /// snippets the user put on the tab.
@@ -46,6 +49,9 @@ pub struct MainWindow {
     buttons: RefCell<Vec<(RnclButton, TypeRef)>>,
     /// Types the palette was built from (rebuilt only when they change).
     built_for: RefCell<Vec<TypeRef>>,
+    /// The window's height was fitted to the palette (once after the start
+    /// and after the standard arrangement; afterwards only grown if needed).
+    fitted: Rc<Cell<bool>>,
 }
 
 pub(super) fn menu_bar() -> MenuBar {
@@ -211,7 +217,13 @@ impl MainWindow {
             branch,
             buttons: RefCell::new(Vec::new()),
             built_for: RefCell::new(Vec::new()),
+            fitted: Rc::new(Cell::new(false)),
         }
+    }
+
+    /// Fit the window's height to the palette again (standard arrangement).
+    pub(super) fn refit(&self) {
+        self.fitted.set(false);
     }
 
     fn layout(&self, width: i32, height: i32) {
@@ -291,6 +303,7 @@ impl MainWindow {
                 on_page = Rc::default();
                 let page_buttons = on_page.clone();
                 let weak = Rc::downgrade(ide);
+                let fitted = self.fitted.clone();
                 new_page.widget().on_resized(move |_, height| {
                     let y = ((height - ROW) / 2).max(2);
                     for button in page_buttons.borrow().iter() {
@@ -299,8 +312,13 @@ impl MainWindow {
                             button.set_geometry(g.x, y, g.width, g.height);
                         }
                     }
-                    let missing = ROW + 8 - height;
-                    if missing > 0
+                    // Einmal nach dem Start genau einpassen (auch kleiner: eine
+                    // gespeicherte Höhe kann von Reitern anderer Höhe stammen,
+                    // unter macOS stand dann viel Luft um die Knöpfe), danach nur
+                    // noch wachsen, wenn es nicht reicht.
+                    let first = height > 0 && !fitted.replace(true);
+                    let missing = PALETTE_PAGE - height;
+                    if (missing > 0 || (first && missing != 0))
                         && let Some(ide) = weak.upgrade()
                     {
                         let size = ide.main.window.size();
