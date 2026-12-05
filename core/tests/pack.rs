@@ -432,13 +432,23 @@ fn load_errors_name_the_file() {
     assert!(packs.is_empty());
     assert_eq!(errors.len(), 2);
     assert!(
-        errors[0].to_string().contains("broken/pack.toml"),
+        errors[0].to_string().contains(
+            &std::path::Path::new("broken")
+                .join("pack.toml")
+                .display()
+                .to_string()
+        ),
         "{}",
         errors[0]
     );
     // Problems in the meaning name the file as well.
     assert!(
-        errors[1].to_string().contains("wrong/pack.toml"),
+        errors[1].to_string().contains(
+            &std::path::Path::new("wrong")
+                .join("pack.toml")
+                .display()
+                .to_string()
+        ),
         "{}",
         errors[1]
     );

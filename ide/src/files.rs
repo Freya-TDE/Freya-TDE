@@ -63,6 +63,25 @@ pub fn is_generated(name: &str) -> bool {
     name.ends_with(".gen.rs")
 }
 
+/// The canonical path (or `path` itself if it cannot be resolved). Windows:
+/// without the verbatim prefix `\\?\` that `canonicalize` adds to drive
+/// paths – it showed up in window titles (`\\?\C:\…`) and does not match
+/// paths from dialogs or rust-analyzer. UNC paths (`\\?\UNC\…`) keep it.
+pub fn canonical(path: &Path) -> PathBuf {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    strip_verbatim(resolved)
+}
+
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// The files and folders below `root` (deterministic order; unreadable
 /// folders stay empty).
 pub fn scan(root: &Path, options: &ScanOptions) -> Vec<Entry> {
@@ -579,6 +598,17 @@ pub fn apply(root: &Path, op: &FileOp, protected: &[String]) -> Result<Plan, Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbatim_prefix_only_dropped_for_drive_paths() {
+        let strip = |s: &str| strip_verbatim(PathBuf::from(s));
+        assert_eq!(strip(r"\\?\C:\Users\me\p"), PathBuf::from(r"C:\Users\me\p"));
+        assert_eq!(
+            strip(r"\\?\UNC\server\share"),
+            PathBuf::from(r"\\?\UNC\server\share")
+        );
+        assert_eq!(strip("/home/me/p"), PathBuf::from("/home/me/p"));
+    }
 
     fn project(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("freya-files-{name}-{}", std::process::id()));

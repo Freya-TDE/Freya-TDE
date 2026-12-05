@@ -101,7 +101,7 @@ fn is_generated(path: &Path) -> bool {
 /// The same file always under the same name (rust-analyzer reports
 /// canonical paths).
 pub(super) fn key(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    crate::files::canonical(path)
 }
 
 /// Is `path` a Rust file rust-analyzer should know about?

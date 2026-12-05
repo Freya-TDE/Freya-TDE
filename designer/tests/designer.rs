@@ -568,3 +568,33 @@ fn layout_rows_percent_and_absolute_with_anchors() {
         "invalid_value"
     );
 }
+
+/// Becoming absolute keeps the children where they are on every theme –
+/// Windows draws containers without a layout with 10 px padding instead of
+/// 12, and the children used to jump by the difference.
+#[test]
+fn absolute_keeps_children_in_place_on_every_theme() {
+    for platform in [Platform::Linux, Platform::Windows, Platform::MacOs] {
+        let mut doc = sample();
+        let theme = Theme::for_platform(&platform);
+        let main = name("main");
+        let before = layout(doc.form(&main).unwrap(), doc.registry(), &theme);
+        let command = layout_command(
+            doc.form(&main).unwrap(),
+            &name("window"),
+            "layout.kind",
+            Some(Value::Enum("Absolute".into())),
+            Some(&before),
+        )
+        .unwrap();
+        doc.apply(command).unwrap();
+        let after = layout(doc.form(&main).unwrap(), doc.registry(), &theme);
+        for child in ["label1", "button1"] {
+            assert_eq!(
+                after.rect(&name(child)),
+                before.rect(&name(child)),
+                "{platform:?}: {child}"
+            );
+        }
+    }
+}

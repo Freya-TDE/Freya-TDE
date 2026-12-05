@@ -2666,7 +2666,7 @@ impl Ide {
             .session()
             .project_dir()
             .filter(|dir| dir.join("Cargo.toml").is_file())
-            .and_then(|dir| dir.canonicalize().ok());
+            .map(|dir| crate::files::canonical(&dir));
         let running = self.lsp.borrow().as_ref().map(|l| l.root().to_path_buf());
         if running == root {
             return;

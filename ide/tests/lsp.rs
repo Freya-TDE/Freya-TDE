@@ -55,10 +55,10 @@ fn rust_analyzer_round_trip() {
     .unwrap();
     let main = dir.join("src/main.rs");
     std::fs::write(&main, MAIN).unwrap();
-    let main = main.canonicalize().unwrap();
+    let main = freya_tde::files::canonical(&main);
 
     let (tx, events) = mpsc::channel();
-    let client = LspClient::start(&dir.canonicalize().unwrap(), move |e| {
+    let client = LspClient::start(&freya_tde::files::canonical(&dir), move |e| {
         let _ = tx.send(e);
     })
     .unwrap();

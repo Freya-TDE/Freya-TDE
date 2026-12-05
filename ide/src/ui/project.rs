@@ -651,7 +651,7 @@ mod tests {
 
         // Vom DS-Launcher daneben installiert (Linux: <id>, Windows: <Name>).
         for dir in ["ct-editor", "CT-Editor"] {
-            let ct = base.join(dir).join("bin/ct-editor");
+            let ct = base.join(dir).join("bin").join("ct-editor");
             std::fs::create_dir_all(ct.parent().unwrap()).unwrap();
             std::fs::write(&ct, "").unwrap();
             // macOS und Windows unterscheiden Groß-/Kleinschreibung im Dateisystem

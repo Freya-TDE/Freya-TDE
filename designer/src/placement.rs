@@ -480,12 +480,22 @@ pub fn layout_command(
         return Ok(set);
     }
     let content = shown.and_then(|l| l.item(element)?.content);
+    // Ohne eigenes Layout zeichnet der Designer den Rand des Themes, das neue
+    // Layout hat seinen eigenen: die Inhaltsfläche rückt um den Unterschied
+    // (Windows 10 statt 12 px – die Kinder sprangen um 2 px).
+    let shift = match (&widget.visual.layout, shown) {
+        (None, Some(l)) => (
+            layout.padding.left - l.theme_padding,
+            layout.padding.top - l.theme_padding,
+        ),
+        _ => (0, 0),
+    };
     let mut commands = vec![set];
     for child in &widget.children {
         let placement = if to_absolute {
             let shown_rect = shown.and_then(|l| l.rect(&child.component.name));
             let (x, y, w, h) = match (shown_rect, content) {
-                (Some(r), Some(c)) => (r.x - c.x, r.y - c.y, r.width, r.height),
+                (Some(r), Some(c)) => (r.x - c.x - shift.0, r.y - c.y - shift.1, r.width, r.height),
                 _ => (0, 0, 120, 30),
             };
             Placement::Absolute {
