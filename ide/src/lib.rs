@@ -7,6 +7,7 @@
 //! `tdr-designer`; the windows in `ui` only forward input and draw.
 
 pub mod ai;
+pub mod arrange;
 pub mod codetools;
 pub mod database;
 pub mod debug;

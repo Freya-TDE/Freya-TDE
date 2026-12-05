@@ -63,6 +63,8 @@ pub struct PanelWindow {
     debug_text: RnclTextArea,
     debug_input: RnclTextField,
     timer: Timer,
+    /// The pages of the tabs (to measure the height of the tab bar).
+    pages: [RnclPanel; 4],
 }
 
 /// The terminal tab: buttons for a new terminal and for ending the visible
@@ -247,7 +249,28 @@ impl PanelWindow {
             debug_text,
             debug_input,
             timer: Timer::new(),
+            pages: [problems, output, terminal, debug],
         }
+    }
+
+    /// Height of the window's content that shows `rows` terminal lines: the
+    /// tab bar, the terminal buttons, the bar of the terminal tabs and the
+    /// lines. The tab bars are measured where possible (GTK themes differ).
+    pub fn content_height_for_rows(&self, rows: i32) -> i32 {
+        let page = self
+            .pages
+            .iter()
+            .map(|p| p.widget().size().height)
+            .max()
+            .unwrap_or(0);
+        let tabs = self.tabs.widget().size().height;
+        let bar = if page > 0 && tabs > page {
+            tabs - page
+        } else {
+            34
+        };
+        // Leiste der Reiter oben, Knöpfe, Leiste der Terminal-Reiter, Zeilen.
+        bar + ROW + MARGIN + bar + super::terminal_view::TerminalView::rows_height(rows)
     }
 
     /// Shows the debug console text (scrolls to the end when it grew).

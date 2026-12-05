@@ -4,6 +4,7 @@
 
 pub mod about;
 mod ai_window;
+mod arranging;
 mod code;
 mod convert;
 pub mod database_window;
@@ -164,6 +165,8 @@ pub struct Ide {
     parked: RefCell<Vec<(PathBuf, Session)>>,
     pack_dirs: Vec<PathBuf>,
     desktop: RefCell<Desktop>,
+    /// Maximizing the main window as an arrangement, maximizable windows.
+    arranging: arranging::State,
     /// Set while windows are refilled (their signals must not edit).
     refreshing: Cell<bool>,
     main: MainWindow,
@@ -298,6 +301,7 @@ impl Ide {
             parked: RefCell::new(Vec::new()),
             pack_dirs,
             desktop: RefCell::new(Desktop::load()),
+            arranging: arranging::State::new(),
             refreshing: Cell::new(false),
             main: MainWindow::build(),
             designer: DesignerWindow::build(),
@@ -465,6 +469,7 @@ impl Ide {
             selection: true,
         });
         ide.restore_desktop();
+        arranging::connect(&ide);
         {
             let ai = &ide.settings.borrow().ai;
             if ai.show_always && ai.connected() {
@@ -544,6 +549,14 @@ impl Ide {
                     window.set_screen_position(x, y);
                 }
             }
+            // Designer und Code-Editor einrasten (unter dem Hauptfenster, über
+            // den Meldungen), sobald die Lagen wieder stehen.
+            let weak = ide.me.clone();
+            ruf::Timer::single_shot(300, move || {
+                if let Some(ide) = weak.upgrade() {
+                    ide.snap_center();
+                }
+            });
             if debug {
                 let weak = ide.me.clone();
                 ruf::Timer::single_shot(1000, move || {

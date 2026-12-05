@@ -29,6 +29,19 @@ arrangement is saved (`<config>/freya-tde/desktop.toml`) and restored on start; 
 
 ![Messages, tab Problems](../images/messages-en.png)
 
+## Maximizing and snapping
+
+- **Maximizing the main window:** it becomes as wide as the screen and keeps its height. Tool windows left
+  of the designer/code area move to the left edge, those right of it to the right edge. The messages go to
+  the task bar (or the bottom edge), as wide as the free middle and tall enough for 7 lines in the
+  terminal. Designer and code editor fill the space between the main window and the messages, keeping their
+  positions relative to each other. A second click restores everything exactly as it was.
+- **Snapping:** if designer and code editor are on the main window's screen, on start they begin at its
+  bottom edge and reach down to the messages at the task bar.
+- **Maximizing the other windows:** tool windows and the messages cannot be maximized, only resized by
+  hand. Designer and code editor maximize normally when they are on another screen of their own; on the
+  main window's screen maximizing is off for them.
+
 ## Combining structure, object inspector and AI
 
 The three windows have a grip at the top ("⠿ Structure", "⠿ Object Inspector", "⠿ AI"). Drag one window's grip onto the
