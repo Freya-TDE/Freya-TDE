@@ -561,12 +561,74 @@ fn windows_shells() -> Vec<Shell> {
                 .filter(|p| p.is_file())
         });
     if let Some(p) = git_bash {
-        shells.push(shell("Git Bash", p, &["--login", "-i"]));
+        shells.push(shell(bash_name(&p), p, &["--login", "-i"]));
     }
-    if let Some(p) = which("wsl.exe") {
+    // `wsl.exe` liegt Windows 11 immer bei, auch ohne WSL; ohne Distribution
+    // zeigte die Wahl nur den Installationshinweis.
+    if let Some(p) = which("wsl.exe").filter(|_| wsl_has_distribution()) {
         shells.push(shell("WSL", p, &[]));
     }
     shells
+}
+
+/// Name of a bash found next to `git.exe`: Git for Windows keeps it in
+/// `…\Git\bin\bash.exe`; a `git` from MSYS2 (`…\msys64\usr\bin\git.exe`)
+/// leads to MSYS2's own bash in `…\usr\bin`.
+fn bash_name(bash: &Path) -> &'static str {
+    let in_usr_bin = bash
+        .parent()
+        .filter(|bin| {
+            bin.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("bin"))
+        })
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|n| n.eq_ignore_ascii_case("usr"));
+    if in_usr_bin { "MSYS2 Bash" } else { "Git Bash" }
+}
+
+/// Windows: is at least one WSL distribution installed? Each one is a subkey
+/// of `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`.
+#[cfg(windows)]
+fn wsl_has_distribution() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW, RegQueryInfoKeyW,
+    };
+    let path: Vec<u16> = r"Software\Microsoft\Windows\CurrentVersion\Lxss"
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: nullterminierter Pfad, `key` wird nur nach Erfolg benutzt und
+    // wieder geschlossen; alle übrigen Ausgaben sind optional (null).
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return false;
+        }
+        let mut subkeys = 0u32;
+        let none = std::ptr::null_mut::<u32>;
+        let ok = RegQueryInfoKeyW(
+            key,
+            std::ptr::null_mut(),
+            none(),
+            std::ptr::null(),
+            &mut subkeys,
+            none(),
+            none(),
+            none(),
+            none(),
+            none(),
+            none(),
+            std::ptr::null_mut(),
+        ) == 0;
+        RegCloseKey(key);
+        ok && subkeys > 0
+    }
+}
+
+#[cfg(not(windows))]
+fn wsl_has_distribution() -> bool {
+    false
 }
 
 /// `program` in `PATH`.
@@ -689,6 +751,18 @@ pub fn key_bytes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bash_names() {
+        assert_eq!(
+            bash_name(Path::new("C:/Program Files/Git/bin/bash.exe")),
+            "Git Bash"
+        );
+        assert_eq!(
+            bash_name(Path::new("C:/msys64/usr/bin/bash.exe")),
+            "MSYS2 Bash"
+        );
+    }
 
     #[test]
     fn keys() {

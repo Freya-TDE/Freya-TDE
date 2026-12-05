@@ -14,7 +14,7 @@
 | Sprache | System, Deutsch, English – für Freya TDE und den CT-Editor, gilt ab dem nächsten Start; „System“ heißt Deutsch bei deutscher Systemsprache, sonst Englisch |
 | Darstellung | System (Standard), Hell, Dunkel – für Freya TDE und den CT-Editor |
 | Neue Methoden | wohin die Code-Vervollständigung neue Methoden setzt: hinter die aufrufende, alphabetisch, ans Ende |
-| Terminal | Shell für neue Terminals: System oder eine gefundene (bash, zsh, fish …; Windows: cmd, PowerShell, PowerShell 7, Git Bash, WSL) |
+| Terminal | Shell für neue Terminals: System oder eine gefundene (bash, zsh, fish …; Windows: cmd, PowerShell, PowerShell 7, Git Bash bzw. MSYS2 Bash, WSL mit Distribution) |
 
 ## KI
 
