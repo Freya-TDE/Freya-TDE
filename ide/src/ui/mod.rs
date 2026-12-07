@@ -2725,6 +2725,19 @@ impl Ide {
         self.lsp_ready.get() && self.lsp.borrow().is_some()
     }
 
+    /// rust-analyzer has finished indexing the project once (`quiescent`).
+    pub fn lsp_indexed(&self) -> bool {
+        self.lsp_indexed.get()
+    }
+
+    /// The text rust-analyzer has of an open document (what Freya last sent).
+    pub fn lsp_document(&self, path: &Path) -> Option<String> {
+        self.lsp
+            .borrow()
+            .as_ref()
+            .and_then(|lsp| lsp.document(path))
+    }
+
     /// Runs `f` with the server once it is ready.
     fn with_lsp<R>(&self, f: impl FnOnce(&LspClient) -> R) -> Option<R> {
         if !self.lsp_ready.get() {
@@ -2915,6 +2928,13 @@ impl Ide {
                 }
                 if quiescent && !self.lsp_indexed.replace(true) {
                     self.main.set_status("rust-analyzer bereit.");
+                    // Vor dem Indizieren geänderte Dateien bekamen unter Windows
+                    // danach keine Diagnosen (Syntaxfehler fehlten bis zur
+                    // nächsten Änderung): offene Dateien einmal neu übergeben.
+                    self.code.flush_change(self);
+                    for (path, text) in self.code.open_rust_files() {
+                        self.with_lsp(|lsp| lsp.reopen(&path, &text));
+                    }
                 }
             }
             LspEvent::Diagnostics { path, items } => {
