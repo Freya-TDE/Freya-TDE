@@ -24,6 +24,15 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # Cache vorwärmen: GitHub gibt einem Tag nur die Caches des Hauptzweigs
+    # (nicht die des letzten Tags) – ohne Lauf auf main baute jedes Release
+    # alle Abhängigkeiten neu. Läuft nur, wenn sich Abhängigkeiten oder dieser
+    # Workflow ändern (für Tags gelten `paths` nicht); veröffentlicht nichts.
+    # Warm the cache: a tag only sees the caches of the default branch, not
+    # those of the previous tag. Runs on main only when dependencies or this
+    # workflow change (`paths` does not apply to tags); publishes nothing.
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/release.yml]
   workflow_dispatch:
 
 permissions:
@@ -47,6 +56,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: .
       - name: Bauen
         run: |
@@ -119,6 +129,7 @@ jobs:
             zip
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: .
       - name: Bauen
         run: |
@@ -153,6 +164,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: .
       - name: Bauen
         run: |
