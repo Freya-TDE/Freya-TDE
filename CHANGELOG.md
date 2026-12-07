@@ -11,6 +11,8 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-08
+
 ### Added
 - Data sets, bound fields and a navigator, like Delphi's `TDataSet`, `TDBEdit` and `TDBNavigator`:
   - `core/DataSet` (palette "Data") loads the rows of a data source and keeps the current record and the
@@ -32,6 +34,7 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   deprecated by rustls 0.23.48).
 - DataGrids show a data set (`data_source` points at a `DataSet`, no longer at the query); the editing events
   moved to the data set. Every bound grid reports row changes, not only editable ones.
+- CT-Editor 0.4.6 (RUF 0.4.3 window fixes).
 - About window and splash screen: darker, larger text below the name, version in bold.
 - Handbook chapter 2: DS-Launcher prerequisites in tabs per program and "Optional", new screenshots.
 - Release workflow: the Rust cache is warmed on `main` and restored by the release runs (build jobs take
@@ -158,7 +161,8 @@ First release.
   terminal, AI window with several providers and signed skill packs.
 - New project wizard, free-floating windows with stored arrangement, handbook in German and English.
 
-[Unreleased]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.2.1...v0.2.2
