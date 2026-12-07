@@ -48,7 +48,7 @@ module). Data sets in data modules and master/detail come later.
   afterwards). A CheckBox needs a `bool` column, number widgets a number column, text fits every column.
 - **DataNavigator** (palette "Data"): buttons as in Delphi – first, prior, next, last, new, delete, edit,
   save, cancel, reload. `buttons` chooses the visible ones (empty = all), `captions` shows symbols
-  (⏮ ◀ ▶ ⏭ …) or words.
+  (`|◀ ◀ ▶ ▶|` …) or words.
 
 How the designer shows what is bound: the palette tooltip says "can be bound to a data set", bound widgets
 carry a small database badge at the top right, a bound field without text of its own shows its column like

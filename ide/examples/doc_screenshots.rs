@@ -278,9 +278,7 @@ fn main() {
     // Datenbindung: Query im Datenmodul, im Formular ein DataSet mit Grid,
     // gebundenen Feldern und Navigator (Kapitel 8).
     let reference = |path: &str| serde_json::json!({ "Reference": path });
-    let texts = |items: &[&str]| {
-        serde_json::json!({ "List": items.iter().map(|t| serde_json::json!({ "Text": t })).collect::<Vec<_>>() })
-    };
+    let texts = |items: &[&str]| serde_json::json!({ "List": items.iter().map(|t| serde_json::json!({ "Text": t })).collect::<Vec<_>>() });
     let data_commands = vec![
         serde_json::json!({"command": "add_component", "form": "services", "type": "pack:sqlx/Query", "name": "contact_query"}),
         serde_json::json!({"command": "set_property", "form": "services", "element": "contact_query", "property": "pool", "value": reference("db")}),
@@ -313,7 +311,11 @@ fn main() {
         ide.show_window(name);
     }
     // Groß genug für die Kategorie „Data“ und die gebundenen Widgets im Baum.
-    for (name, width, height) in [(window::INSPECTOR, 320, 960), (window::STRUCTURE, 360, 760)] {
+    for (name, width, height) in [
+        (window::DESIGNER, 800, 560),
+        (window::INSPECTOR, 320, 960),
+        (window::STRUCTURE, 360, 760),
+    ] {
         if let Some((_, w)) = ide_window(&ide, name) {
             w.set_size(width, height);
         }

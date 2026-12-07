@@ -124,7 +124,7 @@ fn data_navigator_type() -> ComponentType {
             Value::Enum("Symbols".into()),
         )
         .with_category("Appearance")
-        .with_description("Symbols (⏮ ◀ ▶ ⏭ …) or words (First, Prior …) on the buttons"),
+        .with_description("Symbols (|◀ ◀ ▶ ▶| …) or words (First, Prior …) on the buttons"),
     )
 }
 

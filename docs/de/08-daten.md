@@ -50,7 +50,7 @@ einem Datenmodul liegen). DataSets in Datenmodulen und Master/Detail kommen spä
   Zahlen-Widgets eine Zahlenspalte, Text passt zu jeder Spalte.
 - **DataNavigator** (Palette „Data“): Knöpfe wie bei Delphi – Erster, Vorheriger, Nächster, Letzter, Neu,
   Löschen, Bearbeiten, Speichern, Verwerfen, Neu laden. `buttons` wählt die sichtbaren Knöpfe (leer = alle),
-  `captions` zeigt Symbole (⏮ ◀ ▶ ⏭ …) oder Wörter.
+  `captions` zeigt Symbole (`|◀ ◀ ▶ ▶|` …) oder Wörter.
 
 Woran man im Designer erkennt, was gebunden ist: Der Paletten-Tooltip sagt „an ein DataSet bindbar“, gebundene
 Widgets tragen oben rechts ein kleines Datenbank-Abzeichen, ein gebundenes Feld ohne eigenen Text zeigt den
