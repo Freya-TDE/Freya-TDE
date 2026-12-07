@@ -253,3 +253,6 @@ Generierter Code gehört dem Nutzer. Jedes Plugin deklariert die Lizenz seines e
 - Entscheidungen aus diesem Dokument nicht stillschweigend ändern. Bei Konflikten nachfragen.
 - Keine Abhängigkeiten mit kostenpflichtiger oder unklarer Lizenz einführen.
 - Neue Crates nur in aktuellen, stabilen Versionen. Versionen und Lizenzen vor Aufnahme prüfen.
+- Änderungsprotokoll (07.12.2026, Wunsch des Nutzers): `CHANGELOG.md` im Format Keep a Changelog, Einträge
+  englisch. Jede für Nutzer sichtbare Änderung kommt unter `[Unreleased]`; beim Setzen einer neuen Version wird
+  daraus `[<Version>] – <Datum>` mit Vergleichslink. RUF und CT-E führen je eine eigene `CHANGELOG.md`.
