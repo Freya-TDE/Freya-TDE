@@ -27,6 +27,9 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   - Pack format: `[component.field]` and `[extend.field]` (`value`, `changed`, `set`).
 
 ### Changed
+- TLS of the HTTP and WebSocket clients: new property `tls` – `AwsLc` (default, aws-lc-rs with the
+  post-quantum key exchange X25519MLKEM768; builds on Windows without NASM) or `Ring` (the previous provider,
+  deprecated by rustls 0.23.48).
 - DataGrids show a data set (`data_source` points at a `DataSet`, no longer at the query); the editing events
   moved to the data set. Every bound grid reports row changes, not only editable ones.
 - About window and splash screen: darker, larger text below the name, version in bold.
@@ -35,8 +38,6 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   minutes instead of a quarter of an hour).
 
 ### Fixed
-- The ws and http packs keep rustls' ring provider without a deprecation warning in generated code
-  (rustls 0.23.48).
 - rust-analyzer: files changed while it was still indexing got no diagnostics afterwards (seen on
   Windows: syntax errors only showed after the next change); open files are handed over once more when
   indexing is done.

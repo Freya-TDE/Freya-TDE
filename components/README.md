@@ -44,7 +44,8 @@ Dafür gibt es im Pack-Format unter `[component.codegen]` (nur nicht-visuelle Ko
 
 ## WebSocket (`ws`)
 
-`Client` verbindet sich mit `url` (ws:// oder wss://; TLS über rustls mit `ring`, Wurzelzertifikate von
+`Client` verbindet sich mit `url` (ws:// oder wss://; TLS über rustls, Provider über `tls`: `AwsLc` mit
+Post-Quanten-Schlüsseltausch oder `Ring`, Wurzelzertifikate von
 webpki-roots), beim Öffnen des Formulars (`auto_connect`) oder mit `self.<name>_connect()`. Ereignisse
 `on_open`, `on_message(text)`, `on_close(reason)`, `on_error(message)`; Methoden `<name>_send(text) -> bool`,
 `<name>_close()`, `<name>_is_open()`. `Endpoint` ist ein WebSocket-Pfad (`path`, Standard `/ws`) am Axum-`Router`
@@ -56,7 +57,7 @@ Nachrichten sind Text (binäre kommen als UTF-8-Text an).
 ## HTTP (`http`, reqwest)
 
 `Client` ist ein vorbereiteter `reqwest::Client` (`base_url`, `timeout`, `user_agent`, `headers` als
-`Name: Wert`; TLS über rustls mit `ring`). `Request` (`client`, `method`, `url` – absolut oder Pfad nach der
+`Name: Wert`; TLS über rustls, Provider über `tls`: `AwsLc` (Vorgabe, Post-Quanten) oder `Ring`). `Request` (`client`, `method`, `url` – absolut oder Pfad nach der
 Basis-URL –, `body`, `content_type`) schickt mit `self.<name>_send()` bzw. `self.<name>_send_body(text)` im
 Hintergrund; die Antwort kommt als `on_response(status, body)` (jeder Status), Fehler als `on_error(message)`.
 Wahlweise ist eine Request **Datenquelle** für Listen und DataGrid: die JSON-Antwort (bzw. das Feld unter

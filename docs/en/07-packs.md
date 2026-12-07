@@ -15,7 +15,7 @@ a `pack.toml`. Details: [`components/README.md`](../../components/README.md).
 | `ws` | `Client`, `Endpoint` | WebSocket client (ws/wss) and an endpoint on the Axum router |
 | `http` | `Client`, `Request` | reqwest client; `Request` with `on_response`, optionally a data source (JSON) |
 
-TLS everywhere through rustls with the `ring` provider.
+TLS everywhere through rustls. The clients' property `tls` chooses the provider: `AwsLc` (default; aws-lc-rs with post-quantum key exchange, protecting recorded traffic against future quantum computers) or `Ring` (smaller and quicker to build, classic key exchange only; deprecated by rustls).
 
 ## How packs work together
 

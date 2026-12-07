@@ -1,11 +1,11 @@
 # WebSocket – Client (ws://, wss://) und Server-Endpunkt am Axum-Router
 # WebSocket – client (ws://, wss://) and server endpoint on the Axum router
 #
-# Client: tokio-tungstenite 0.30 (MIT) mit rustls (Provider ring, Wurzeln von
+# Client: tokio-tungstenite 0.30 (MIT) mit rustls (Provider aws-lc-rs oder ring, Wurzeln von
 # webpki-roots). Server: axum 0.8 mit dem Feature `ws`. Nachrichten kommen auf
 # Tokio an und rufen die Handler über die Warteschlange des Formulars auf
 # (im UI-Thread bzw. im Task des Datenmoduls).
-# Client: tokio-tungstenite with rustls (ring); server: axum `ws`. Messages
+# Client: tokio-tungstenite with rustls (aws-lc-rs or ring); server: axum `ws`. Messages
 # arrive on Tokio and reach the handlers through the form's queue.
 [pack]
 name = "ws"
@@ -23,9 +23,17 @@ description = "A WebSocket connection to a server (ws:// or wss://); text messag
 requires = [{ capability = "tokio.runtime", description = "the connection runs on Tokio" }]
 cargo = [
     { crate = "tokio-tungstenite", version = "0.30", features = ["rustls-tls-webpki-roots"] },
-    { crate = "rustls", version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] },
+    { crate = "rustls", version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "logging", "tls12"], when = { tls = "AwsLc" } },
+    { crate = "rustls", version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"], when = { tls = "Ring" } },
     { crate = "futures-util", version = "0.3", default-features = false, features = ["sink", "std"] },
 ]
+
+[component.properties.tls]
+type = "enum"
+variants = ["AwsLc", "Ring"]
+default = "AwsLc"
+category = "Connection"
+description = "TLS provider of rustls: AwsLc (default; post-quantum key exchange X25519MLKEM768, larger build) or Ring (smaller and simpler to build, classic key exchange only; deprecated by rustls)"
 
 [component.properties.url]
 type = "text"
@@ -66,6 +74,14 @@ self.{{ name }}_connect();
 methods = """
 /// Connects `{{ name }}` to its URL (again, after a close).
 pub fn {{ name }}_connect(&self) {
+    // TLS-Provider für wss:// (einmal je Programm): aws-lc-rs mit Post-Quanten-
+    // Schlüsseltausch oder ring (von rustls 0.23.48 an als veraltet markiert).
+    {%- if props.tls == "Ring" %}
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    {%- else %}
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    {%- endif %}
     let queue = self.freya_queue.clone();
     self.{{ name }}.connect({{ rust.url }}, move |event| match event {
         crate::app::WsEvent::Open => {
@@ -141,11 +157,6 @@ impl WsClient {
         let url = url.to_owned();
         let outgoing = self.outgoing.clone();
         tokio::runtime::Handle::current().spawn(async move {
-            // TLS für wss:// mit ring (einmal je Programm).
-            // rustls 0.23.48 markiert ring als veraltet (keine Post-Quanten-Verfahren);
-            // Freya TDE bleibt bei ring (kein aws-lc, siehe CLAUDE.md), bis anders entschieden.
-            #[allow(deprecated)]
-            let _ = rustls::crypto::ring::default_provider().install_default();
             let stream = match tokio_tungstenite::connect_async(url.as_str()).await {
                 Ok((stream, _)) => stream,
                 Err(error) => {

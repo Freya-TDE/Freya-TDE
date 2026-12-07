@@ -254,6 +254,46 @@ fn websocket_http_and_axum_end_to_end() {
         assert!(manifest.contains(krate), "{krate} missing:\n{manifest}");
     }
     assert!(manifest.contains("\"ws\""), "axum feature ws:\n{manifest}");
+    // TLS: ohne Angabe aws-lc-rs mit Post-Quanten-Schlüsseltausch …
+    assert!(manifest.contains("\"aws_lc_rs\""), "{manifest}");
+    assert!(manifest.contains("\"prefer-post-quantum\""), "{manifest}");
+    assert!(!manifest.contains("\"ring\""), "{manifest}");
+    assert!(
+        app.contains("rustls::crypto::aws_lc_rs::default_provider()"),
+        "{app}"
+    );
+    // … mit `tls = "Ring"` nur ring.
+    let mut ring_forms = forms.clone();
+    for form in &mut ring_forms {
+        for component in form.components.iter_mut() {
+            if component.get("tls").is_some()
+                || matches!(
+                    component.type_ref.to_string().as_str(),
+                    "pack:http/Client" | "pack:ws/Client"
+                )
+            {
+                component.set("tls", Value::Enum("Ring".into()));
+            }
+        }
+    }
+    let ring = generate(&project, &ring_forms, &registry, &dir);
+    assert!(!ring.has_errors(), "{:#?}", ring.diagnostics);
+    let ring_text = |path: &str| {
+        ring.files
+            .iter()
+            .find(|f| f.path == path)
+            .unwrap()
+            .content
+            .clone()
+    };
+    let ring_manifest = ring_text("Cargo.toml");
+    assert!(ring_manifest.contains("\"ring\""), "{ring_manifest}");
+    assert!(!ring_manifest.contains("\"aws_lc_rs\""), "{ring_manifest}");
+    assert!(
+        ring_text("src/app.gen.rs").contains("rustls::crypto::ring::default_provider()"),
+        "{}",
+        ring_text("src/app.gen.rs")
+    );
 
     write(&dir, &generation).unwrap();
     std::fs::write(dir.join("src/main.rs"), MAIN_RS).unwrap();
@@ -276,9 +316,9 @@ fn websocket_http_and_axum_end_to_end() {
         warnings.is_empty(),
         "generated code has warnings: {warnings:#?}"
     );
-    // TLS nur mit ring, ohne aws-lc (C-Bibliothek, eigene Lizenzen).
+    // TLS über aws-lc-rs (ring wird nicht gebraucht).
     let lock = std::fs::read_to_string(dir.join("Cargo.lock")).unwrap();
-    assert!(!lock.contains("name = \"aws-lc-sys\""), "aws-lc pulled in");
+    assert!(lock.contains("name = \"aws-lc-sys\""), "aws-lc missing");
 
     let output = std::process::Command::new(report.executable.expect("binary"))
         .current_dir(&dir)
