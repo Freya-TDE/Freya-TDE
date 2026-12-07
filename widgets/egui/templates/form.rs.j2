@@ -252,8 +252,9 @@ if response.clicked() {
     {%- endif %}
 }
 {%- endif %}
-{%- if t == "backend:egui/DataGrid" and c.props.editable and c.props.data_source %}
-// Bearbeitete Zellen, Esc und Zeilenwechsel an die Datenbindung.
+{%- if t == "backend:egui/DataGrid" and c.props.data_source %}
+// Bearbeitete Zellen, Esc und Zeilenwechsel an das DataSet.
+{%- if c.props.editable %}
 for (row, column, text, post) in std::mem::take(&mut self.{{ c.name }}.value.commits) {
     let _ = self.{{ c.name }}_edit_cell(row, column, &text);
     if post {
@@ -263,6 +264,7 @@ for (row, column, text, post) in std::mem::take(&mut self.{{ c.name }}.value.com
 if std::mem::take(&mut self.{{ c.name }}.value.cancel) {
     self.{{ c.name }}_cancel();
 }
+{%- endif %}
 if response.changed() {
     let index = self.{{ c.name }}.value.selected;
     self.{{ c.name }}_row_changed(index);

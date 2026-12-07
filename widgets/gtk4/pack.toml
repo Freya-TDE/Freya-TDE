@@ -66,6 +66,13 @@ init = """{
 
 [[extend]]
 type = "core/Label"
+[extend.field]
+set = """
+{
+    use gtk4::prelude::*;
+    self.{{ name }}.set_text(&value);
+}
+"""
 [extend.properties.selectable]
 type = "bool"
 category = "Behavior"
@@ -107,6 +114,16 @@ init = """{
 
 [[extend]]
 type = "core/Edit"
+[extend.field]
+set = """
+{
+    use gtk4::prelude::*;
+    // Nur bei Änderung: sonst springt der Cursor beim Tippen.
+    if self.{{ name }}.text() != value {
+        self.{{ name }}.set_text(&value);
+    }
+}
+"""
 [extend.properties.max_length]
 type = "int"
 min = 0
@@ -138,6 +155,15 @@ init = """{
 
 [[extend]]
 type = "core/CheckBox"
+[extend.field]
+set = """
+{
+    use gtk4::prelude::*;
+    if self.{{ name }}.is_active() != value {
+        self.{{ name }}.set_active(value);
+    }
+}
+"""
 [extend.codegen]
 type = "gtk4::CheckButton"
 init = """{
@@ -358,6 +384,18 @@ init = """{
     switch
 }"""
 
+[component.field]
+value = "bool"
+changed = "on_toggle"
+set = """
+{
+    use gtk4::prelude::*;
+    if self.{{ name }}.is_active() != value {
+        self.{{ name }}.set_active(value);
+    }
+}
+"""
+
 [[component]]
 name = "SpinButton"
 look = "spin"
@@ -402,6 +440,18 @@ init = """{
     spin
 }"""
 
+[component.field]
+value = "float"
+changed = "on_change"
+set = """
+{
+    use gtk4::prelude::*;
+    if self.{{ name }}.value() != value {
+        self.{{ name }}.set_value(value);
+    }
+}
+"""
+
 [[component]]
 name = "Scale"
 look = "slider"
@@ -443,6 +493,18 @@ init = """{
     {%- endif %}
     scale
 }"""
+
+[component.field]
+value = "float"
+changed = "on_change"
+set = """
+{
+    use gtk4::prelude::*;
+    if self.{{ name }}.value() != value {
+        self.{{ name }}.set_value(value);
+    }
+}
+"""
 
 [[component]]
 name = "ProgressBar"
@@ -561,6 +623,20 @@ init = """{
     {%- endif %}
     view
 }"""
+
+[component.field]
+value = "text"
+changed = "on_change"
+set = """
+{
+    use gtk4::prelude::*;
+    let buffer = self.{{ name }}.buffer();
+    let (start, end) = buffer.bounds();
+    if buffer.text(&start, &end, false) != value {
+        buffer.set_text(&value);
+    }
+}
+"""
 
 [[component]]
 name = "Notebook"

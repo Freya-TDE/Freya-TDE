@@ -84,14 +84,19 @@ fn forms() -> Vec<Form> {
         )
         .unwrap();
     }
+    // Das Grid zeigt ein DataSet auf der Rangliste.
+    main.add_component(
+        Component::new(name("ranking_set"), builtin::data_set()).with(
+            tdr_core::data::SOURCE,
+            Value::reference_on(name("services"), name("read_sortedset")),
+        ),
+    )
+    .unwrap();
     main.add_widget(
         &name("window"),
         Widget::from_component(
             Component::new(name("ranking"), TypeRef::backend("gtk4", "DataGrid"))
-                .with(
-                    DATA_SOURCE,
-                    Value::reference_on(name("services"), name("read_sortedset")),
-                )
+                .with(DATA_SOURCE, Value::reference(name("ranking_set")))
                 .with(VALUE_FIELD, "member"),
         ),
     )
@@ -151,7 +156,7 @@ fn redis_sources_fill_lists_and_grids() {
     ] {
         assert!(form.contains(call), "{call}");
     }
-    assert!(form.contains("pub struct RankingRow"), "{form}");
+    assert!(form.contains("pub struct RankingSetRow"), "{form}");
     assert!(form.contains("pub score: f64"), "{form}");
     let cargo = file(&generation, "Cargo.toml");
     assert!(cargo.contains("redis = { version = \"1.8.1\""), "{cargo}");

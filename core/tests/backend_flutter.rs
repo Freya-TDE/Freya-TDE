@@ -252,6 +252,7 @@ fn form() -> Form {
             flutter("ComboBox"),
         ))),
     );
+    data::add_set(&mut form);
     add(
         &mut form,
         "window",
@@ -269,6 +270,12 @@ fn form() -> Form {
             .on("on_select", handler("menu_chosen")),
     )
     .unwrap();
+    data::add_fields(&mut form);
+    data::add_value_fields(
+        &mut form,
+        TypeRef::backend("flutter", "TextEdit"),
+        TypeRef::backend("flutter", "Slider"),
+    );
     form
 }
 
@@ -297,8 +304,9 @@ impl MainForm {
         self.bound.value = 1;
         say(&format!("bound_items={}", self.bound.items.len()));
         say(&format!("bound={:?}", self.bound_selected_value()));
-        self.grid.value.selected = Some(1);
-        say(&format!("grid_rows={} grid_columns={}", self.grid_rows.len(), self.grid.value.headers.len()));
+        // Der zweite Datensatz wird der aktuelle; das Grid wählt ihn mit.
+        self.fruit_set_goto(Some(1));
+        say(&format!("grid_rows={} grid_columns={}", self.fruit_set_rows.len(), self.grid.value.headers.len()));
         say(&format!("grid={:?} grid_value={:?}", self.grid_selected_row().map(|r| r.name.clone()), self.grid_selected_value()));
         self.greeting.value = format!("Hallo {}", *self.name_edit);
         self.window.caption = "geklickt".into();
@@ -499,7 +507,7 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
     let form_rs = FORM_RS
         .replace(
             "/*EDIT_CALLS*/",
-            &edit::calls("say", "self.grid.value.selected = Some(1);"),
+            &edit::calls("say", "self.fruit_name.value"),
         )
         .replace(
             "/*EDIT_HANDLERS*/",

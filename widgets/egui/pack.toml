@@ -46,6 +46,8 @@ init = "crate::app::Control::new(()).with_state({{ rust.enabled }}, {{ rust.visi
 
 [[extend]]
 type = "core/Label"
+[extend.field]
+set = "self.{{ name }}.value = value;"
 [extend.properties.wrap]
 type = "bool"
 category = "Appearance"
@@ -62,6 +64,8 @@ init = "crate::app::Control::new(()).with_caption({{ rust.caption }}).with_state
 
 [[extend]]
 type = "core/Edit"
+[extend.field]
+set = "self.{{ name }}.value = value;"
 [extend.properties.max_length]
 type = "int"
 min = 0
@@ -74,6 +78,8 @@ init = "crate::app::Control::new({{ rust.text }}.to_string()).with_state({{ rust
 
 [[extend]]
 type = "core/CheckBox"
+[extend.field]
+set = "self.{{ name }}.value = value;"
 [extend.codegen]
 type = "crate::app::Control<bool>"
 init = "crate::app::Control::new({{ rust.checked }}).with_caption({{ rust.caption }}).with_state({{ rust.enabled }}, {{ rust.visible }}, {{ rust.tooltip }})"
@@ -135,6 +141,11 @@ params = [{ name = "active", type = "bool" }]
 type = "crate::app::Control<bool>"
 init = "crate::app::Control::new({{ rust.active }}).with_state({{ rust.enabled }}, {{ rust.visible }}, {{ rust.tooltip }})"
 
+[component.field]
+value = "bool"
+changed = "on_toggle"
+set = "self.{{ name }}.value = value;"
+
 [[component]]
 name = "DragValue"
 kind = "widget"
@@ -169,6 +180,11 @@ params = [{ name = "value", type = "f64" }]
 type = "crate::app::Control<f64>"
 init = "crate::app::Control::new({{ rust.value }}).with_state({{ rust.enabled }}, {{ rust.visible }}, {{ rust.tooltip }})"
 
+[component.field]
+value = "float"
+changed = "on_change"
+set = "self.{{ name }}.value = value;"
+
 [[component]]
 name = "Slider"
 kind = "widget"
@@ -200,6 +216,11 @@ params = [{ name = "value", type = "f64" }]
 [component.codegen]
 type = "crate::app::Control<f64>"
 init = "crate::app::Control::new({{ rust.value }}).with_state({{ rust.enabled }}, {{ rust.visible }}, {{ rust.tooltip }})"
+
+[component.field]
+value = "float"
+changed = "on_change"
+set = "self.{{ name }}.value = value;"
 
 [[component]]
 name = "ProgressBar"
@@ -306,6 +327,11 @@ params = [{ name = "text", type = "&str" }]
 [component.codegen]
 type = "crate::app::Control<String>"
 init = "crate::app::Control::new({{ rust.text }}.to_string()).with_state({{ rust.enabled }}, {{ rust.visible }}, {{ rust.tooltip }})"
+
+[component.field]
+value = "text"
+changed = "on_change"
+set = "self.{{ name }}.value = value;"
 
 [[component]]
 name = "Hyperlink"

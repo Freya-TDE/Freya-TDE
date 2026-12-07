@@ -72,6 +72,7 @@ about = "About Freya TDE"
 [main]
 pointer = "Pointer"
 pointer_tip = "Select instead of place (Esc)"
+palette_bindable = " · can be bound to a data set (data_set, data_field)"
 place_hint = "Click into the designer to place {name} (Esc cancels)."
 
 [main.snippets]

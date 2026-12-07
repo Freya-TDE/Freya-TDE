@@ -48,10 +48,15 @@ runtime (`tokio/Runtime`) in the project; otherwise `problems` reports the code 
 
 ## Data binding
 
-A data source (e.g. `sqlx/Query` with `columns` as `name: Type`) fills lists and DataGrids via
-`data_source`, `display_field`, `value_field`, `load`. The generator creates `<list>_reload()`,
-`<list>_selected_value()`, for tables `<grid>_selected_row()`, and for editing
-`on_post`/`on_delete`/`on_post_error`.
+A data source (e.g. `sqlx/Query` with `columns` as `name: Type`) fills lookup lists via
+`data_source`, `display_field`, `value_field`, `load` (`<list>_reload()`, `<list>_selected_value()`).
+Records are shown and edited through a **DataSet** (`core/DataSet`, like Delphi's `TDataSet`): its
+`source` is the data source; a DataGrid's `data_source` points at the data set; bindable widgets
+(Label, Edit, CheckBox …) get `data_set` + `data_field` (a column); a `core/DataNavigator` with
+`data_set` moves and edits the current record. The data set has the events `on_move`, `on_post`,
+`on_delete`, `on_post_error` and the methods `<ds>_first/prior/next/last/goto`, `<ds>_current`,
+`<ds>_edit_field`, `<ds>_post`, `<ds>_cancel`, `<ds>_insert`, `<ds>_delete`, `<ds>_reload`. For now
+the data set must be on the form of its widgets.
 
 ## Way of working
 

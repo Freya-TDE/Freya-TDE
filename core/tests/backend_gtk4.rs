@@ -284,6 +284,7 @@ fn form() -> Form {
         ))),
     )
     .unwrap();
+    data::add_set(&mut form);
     form.add_widget(
         &name("window"),
         Widget::from_component(
@@ -295,6 +296,12 @@ fn form() -> Form {
         ),
     )
     .unwrap();
+    data::add_fields(&mut form);
+    data::add_value_fields(
+        &mut form,
+        TypeRef::backend("gtk4", "TextView"),
+        TypeRef::backend("gtk4", "Scale"),
+    );
     form
 }
 
@@ -380,10 +387,10 @@ impl MainForm {
         println!("bound_items={}", self.bound.model().map_or(0, |m| m.n_items()));
         println!("bound={:?}", self.bound_selected_value());
         // Tabelle: 3 Zeilen, 2 Spalten; die zweite Zeile ist „Birne“.
-        if let Some(model) = self.grid.model().and_downcast::<gtk4::SingleSelection>() {
-            model.set_selected(1);
-        }
-        println!("grid_rows={} grid_columns={}", self.grid_rows.len(), self.grid.columns().n_items());
+        // Der zweite Datensatz wird der aktuelle; das Grid wählt ihn mit.
+        self.fruit_set_goto(Some(1));
+        println!("grid_selected={:?}", self.grid.model().and_downcast::<gtk4::SingleSelection>().map(|m| m.selected()));
+        println!("grid_rows={} grid_columns={}", self.fruit_set_rows.len(), self.grid.columns().n_items());
         println!("grid={:?} grid_value={:?}", self.grid_selected_row().map(|r| r.name.clone()), self.grid_selected_value());
         /*EDIT_CALLS*/
     }
@@ -453,9 +460,11 @@ fn generated_project_builds_and_runs() {
     pictures::files(&dir);
     // Nutzercode wie nach dem Ausfüllen der Handler.
     std::fs::write(dir.join("src/main.rs"), MAIN_RS).unwrap();
-    let select = "if let Some(model) = self.grid.model().and_downcast::<gtk4::SingleSelection>() { model.set_selected(1); }";
     let form_rs = FORM_RS
-        .replace("/*EDIT_CALLS*/", &edit::calls("println_str", select))
+        .replace(
+            "/*EDIT_CALLS*/",
+            &edit::calls("println_str", "self.fruit_name.text()"),
+        )
         .replace(
             "/*EDIT_HANDLERS*/",
             &(edit::handlers("println_str") + pictures::HANDLERS),
@@ -505,6 +514,7 @@ fn generated_project_builds_and_runs() {
     assert!(stdout.contains("bound_items=3"), "{stdout}");
     assert!(stdout.contains("bound=Some(2)"), "{stdout}");
     assert!(stdout.contains("grid_rows=3 grid_columns=2"), "{stdout}");
+    assert!(stdout.contains("grid_selected=Some(1)"), "{stdout}");
     assert!(
         stdout.contains("grid=Some(\"Birne\") grid_value=Some(2)"),
         "{stdout}"

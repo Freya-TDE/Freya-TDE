@@ -501,17 +501,35 @@ Platz oben (Rahmentitel, Reiterleiste).
 *Designer drawing: `look` on the type (same looks for every backend); sizes and `header` in the theme tables.*
 
 Tabellen (DataGrid, alle Backends): `[component.table]` mit `set-rows` (Anweisungen mit `headers: Vec<String>`
-und `rows: Vec<Vec<String>>`) und `selected`. Das Widget bekommt `data_source`, `fields` (gezeigte Spalten, leer =
-alle), `headers` (Titel), `value_field` und `load`; der Kern erzeugt ein Zeilen-Struct `<Widget>Row` mit allen Spalten
-der Quelle (typisiert nach `columns`), `<name>_selected_row()` und `<name>_selected_value()`. Ereignis `on_select(index)`.
+und `rows: Vec<Vec<String>>`), `selected` und `select` (Anweisungen mit `index: Option<usize>`). Das Widget bekommt
+`data_source` (ein **DataSet**, 07.12.2026), `fields` (gezeigte Spalten, leer = alle), `headers` (Titel) und
+`value_field`; das DataSet lädt und hält die Zeilen (Zeilen-Struct `<DataSet>Row`), `<name>_selected_row()` ist sein
+aktueller Datensatz. Backend-Pflicht: bei jedem Zeilenwechsel eines gebundenen Grids `<name>_row_changed(index)`
+rufen; `select` wählt die Zeile, wenn das DataSet den Datensatz wechselt. Ereignis `on_select(index)`.
 GTK: `ColumnView`, egui: gestreiftes Grid, iced: `table`, Slint: `StandardTableView`, Flutter: `DataTable`.
-*Data grids declare `set-rows`/`selected`; the core generates a typed row struct and `<name>_selected_row()`.*
+*Data grids declare `set-rows`/`selected`/`select` and show a data set; they report every row change with
+`<name>_row_changed`.*
+
+Gebundene Felder (07.12.2026, wie `TDBEdit`): Ein Typ mit `[component.field]` (bzw. ein Kern-Typ mit
+`[extend.field]`) bekommt `data_set` und `data_field`. `value` (text, bool, int, float) sagt, was das Widget zeigt,
+`changed` das Ereignis mit dem neuen Wert als erstem Parameter (leer = nur Anzeige), `set` die Anweisungen, die
+`value` ins Widget schreiben – nur bei Änderung, sonst springt beim Tippen der Cursor. Eingaben braucht das Backend
+nicht eigens zu melden: der Kern setzt beim `changed`-Ereignis eines gebundenen Widgets den Handler
+`freya_field_<name>` ein, der den Wert in den Datensatz übernimmt und danach den Handler des Nutzers ruft. Alle
+sieben Backends binden Label, Edit und CheckBox, dazu ihr Memo (GTK `TextView`, iced `TextEditor`, sonst `TextEdit`;
+freya auch `CodeEditor`), Switch (iced `Toggler`) und Slider (GTK `Scale`), GTK und egui ihr Drehfeld
+(`SpinButton`, `DragValue`), Slint `SpinBox` (Ganzzahl). Zahlen-Widgets binden auch an Ganzzahl-Spalten (gerundet). Der **DataNavigator** wird beim Erzeugen zu Kern-Buttons
+(`<navigator>_<knopf>`, Handler `freya_nav_<navigator>_<knopf>`), braucht also keinen Backend-Code; seine Knöpfe
+sind immer aktiv (am Ende tut „Nächster“ nichts).
+*Bound fields: `[component.field]`/`[extend.field]` with `value`, `changed`, `set`; the core takes the input. The
+navigator becomes core buttons.*
 
 Bearbeiten (12.11.2026, wie Delphis `TDataSet`): Mit `editable` lassen sich Zellen ändern; die Zeile wird
 gespeichert, wenn eine andere Zeile gewählt oder Enter gedrückt wird, Esc verwirft sie. Der Kern erzeugt
 `<name>_edit_cell(zeile, spalte, text)` (Text wird nach dem Spaltentyp gelesen; `Option<…>`: leer = `None`;
 Listen-Spalten sind nicht bearbeitbar), `<name>_post()`, `<name>_cancel()`, `<name>_insert()`, `<name>_delete()`
-und `<name>_row_changed(index)` (ruft das Backend beim Zeilenwechsel) und die Ereignisse `on_post(row, inserted) ->
+und `<name>_row_changed(index)` (ruft das Backend beim Zeilenwechsel; alles leitet an das DataSet weiter) und am
+DataSet die Ereignisse `on_post(row, inserted) ->
 bool` (`false` = weiter bearbeiten), `on_delete(row) -> bool` und `on_post_error(error)`. Kann die Datenquelle
 schreiben (`[component.data]` mit `update`, `insert`, `delete`; SQLx-`Query`) und hat sie `table` und `key`
 (Schlüsselspalten, durch Komma getrennt), schreibt der Kern die Zeilen zusätzlich im Hintergrund zurück
@@ -529,8 +547,8 @@ Test gegen echte Datenbanken: `cargo test -p tdr-core --test write_back` (egui-P
 löschen, dann die Tabelle lesen); SQLite immer, PostgreSQL/MySQL mit `FREYA_TDE_TEST_POSTGRES`/`FREYA_TDE_TEST_MYSQL`.
 
 *Editing: with `editable`, cells can be changed; a row is posted when another row is chosen or Enter is pressed,
-Esc discards it. The core generates `<name>_edit_cell/_post/_cancel/_insert/_delete/_row_changed` and the events
-`on_post`, `on_delete`, `on_post_error`; with a writable source (`update`/`insert`/`delete`, SQLx `Query`) and
+Esc discards it. The core generates `<name>_edit_cell/_post/_cancel/_insert/_delete/_row_changed` (forwarded to the
+data set) and the data set's events `on_post`, `on_delete`, `on_post_error`; with a writable source (`update`/`insert`/`delete`, SQLx `Query`) and
 `table`/`key` set, rows are written back in the background.*
 
 Listen-Widgets mit Daten: `[component.list]` mit `set-items` (Anweisungen, die `items: Vec<String>` ins Widget

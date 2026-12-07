@@ -86,7 +86,8 @@ pub use backend::{BackendDescriptor, BackendFile, EventLoop, FileOwner, FileScop
 pub use capability::{Capability, Condition, Provide, Require, RequireKind};
 pub use component::Component;
 pub use component_type::{
-    CargoDependency, CodegenSpec, ComponentType, DataSpec, ListSpec, ShareMode, TableSpec, TypeKind,
+    CargoDependency, CodegenSpec, ComponentType, DataSpec, FieldSpec, FieldValue, ListSpec,
+    ShareMode, TableSpec, TypeKind,
 };
 pub use element::Element;
 pub use error::ModelError;

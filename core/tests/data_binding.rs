@@ -300,45 +300,57 @@ fn wrong_bindings_are_reported() {
     );
 }
 
-#[test]
-fn data_grid_gets_a_typed_row() {
-    let grid = |c: Component| -> Component {
-        Component::new(name("customer_grid"), TypeRef::backend("gtk4", "DataGrid"))
-            .with(DATA_SOURCE, c.get(DATA_SOURCE).unwrap().value.clone())
-            .with(data::FIELDS, texts(&["name", "note"]))
-            .with(data::HEADERS, texts(&["Kunde"]))
-            .with(VALUE_FIELD, "id")
-    };
-    let mut forms = forms(|c| c.with(DISPLAY_FIELD, "name"), true);
-    let list = forms[1].root.as_ref().unwrap().children[0]
-        .component
-        .clone();
+/// `main_form` gets the data set `customer_set` on `services::customers`.
+fn add_set(forms: &mut [Form]) {
     forms[1]
-        .add_widget(&name("window"), Widget::from_component(grid(list)))
+        .add_component(
+            Component::new(name("customer_set"), builtin::data_set()).with(
+                data::SOURCE,
+                Value::reference_on(name("services"), name("customers")),
+            ),
+        )
+        .unwrap();
+}
+
+#[test]
+fn data_grid_shows_a_data_set() {
+    let mut forms = forms(|c| c.with(DISPLAY_FIELD, "name"), true);
+    add_set(&mut forms);
+    forms[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("customer_grid"), TypeRef::backend("gtk4", "DataGrid"))
+                    .with(DATA_SOURCE, Value::reference(name("customer_set")))
+                    .with(data::FIELDS, texts(&["name", "note"]))
+                    .with(data::HEADERS, texts(&["Kunde"]))
+                    .with(VALUE_FIELD, "id"),
+            ),
+        )
         .unwrap();
     let generation = generation(&forms);
     assert!(!generation.has_errors(), "{:#?}", generation.diagnostics);
     let form = file(&generation, "src/main_form.gen.rs");
-    assert!(form.contains("pub struct CustomerGridRow"), "{form}");
+    assert!(form.contains("pub struct CustomerSetRow"), "{form}");
     assert!(form.contains("pub note: Option<String>"), "{form}");
-    assert!(
-        form.contains("pub fn customer_grid_selected_row(&self) -> Option<&CustomerGridRow>"),
-        "{form}"
-    );
-    assert!(
-        form.contains("pub fn customer_grid_selected_value(&self) -> Option<i64>"),
-        "{form}"
-    );
-    // Gezeigt: name und note; Titel „Kunde“, dann der Spaltenname.
     let flat: String = form.split_whitespace().collect();
-    assert!(
-        flat.contains(r#"vec!["Kunde".to_string(),"note".to_string()]"#),
-        "{form}"
-    );
-    assert!(
-        flat.contains("col_note.as_ref().map(|v|v.to_string()).unwrap_or_default()"),
-        "{form}"
-    );
+    for item in [
+        "pubfncustomer_set_reload(&self)",
+        "pubfncustomer_set_current(&self)->Option<&CustomerSetRow>",
+        "pubfncustomer_set_goto(&mutself,index:Option<usize>)->bool",
+        "pubfncustomer_set_next(&mutself)->bool",
+        "pubfncustomer_grid_selected_row(&self)->Option<&CustomerSetRow>",
+        "pubfncustomer_grid_selected_value(&self)->Option<i64>",
+        "pubfncustomer_grid_row_changed(&mutself,index:Option<usize>)",
+        // Gezeigt: name und note; Titel „Kunde“, dann der Spaltenname.
+        r#"vec!["Kunde".to_string(),"note".to_string()]"#,
+        "row.note.as_ref().map(|v|v.to_string()).unwrap_or_default()",
+        // Das DataSet lädt beim Start, nicht das Grid.
+        "self.customer_set_reload();",
+    ] {
+        assert!(flat.contains(item), "{item}: {form}");
+    }
+    assert!(!flat.contains("customer_grid_reload"), "{form}");
 
     // Unbekannte Spalte in `fields`.
     forms[1].root.as_mut().unwrap().children[1]
@@ -347,6 +359,138 @@ fn data_grid_gets_a_typed_row() {
     let errors = binding_errors(&self::generation(&forms));
     assert!(
         errors.iter().any(|e| e.contains("no column `plz`")),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn fields_and_navigator_follow_the_current_record() {
+    let mut forms = forms(|c| c.with(DISPLAY_FIELD, "name"), true);
+    add_set(&mut forms);
+    let set = Value::reference(name("customer_set"));
+    forms[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("name_edit"), builtin::edit())
+                    .with(data::DATA_SET, set.clone())
+                    .with(data::DATA_FIELD, "name")
+                    .on("on_change", HandlerName::new("name_typed").unwrap()),
+            ),
+        )
+        .unwrap();
+    forms[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("note_label"), builtin::label())
+                    .with(data::DATA_SET, set.clone())
+                    .with(data::DATA_FIELD, "note"),
+            ),
+        )
+        .unwrap();
+    forms[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("nav"), builtin::data_navigator())
+                    .with(data::DATA_SET, set.clone())
+                    .with(data::BUTTONS, texts(&["prior", "next", "post"])),
+            ),
+        )
+        .unwrap();
+    let generation = generation(&forms);
+    assert!(!generation.has_errors(), "{:#?}", generation.diagnostics);
+    let form = file(&generation, "src/main_form.gen.rs");
+    let flat: String = form.split_whitespace().collect();
+    for item in [
+        // Das Feld meldet sich beim Kern, der danach den Handler des Nutzers ruft.
+        "pubfnfreya_field_name_edit(&mutself,text:&str)",
+        "self.customer_set_edit_field(\"name\",value.as_str())",
+        "self.name_typed(text);",
+        // Anzeige des aktuellen Datensatzes.
+        "ifexcept!=Some(\"name_edit\")",
+        "ifexcept!=Some(\"note_label\")",
+        // Der Navigator wird zu Kern-Buttons mit erzeugten Handlern.
+        "pubfnfreya_nav_nav_next(&mutself)",
+        "let_=self.customer_set_next();",
+    ] {
+        assert!(flat.contains(item), "{item}: {form}");
+    }
+    // Nur die gewählten Knöpfe; kein Stub für die Knöpfe, aber für den Handler des Nutzers.
+    assert!(form.contains("pub nav_next: gtk4::Button"), "{form}");
+    assert!(form.contains("pub nav_prior: gtk4::Button"), "{form}");
+    assert!(!form.contains("nav_first:"), "{form}");
+    let user = file(&generation, "src/main_form.rs");
+    assert!(!user.contains("freya_nav_"), "{user}");
+    assert!(!user.contains("freya_field_"), "{user}");
+    assert!(
+        user.contains("pub fn name_typed(&mut self, text: &str)"),
+        "{user}"
+    );
+
+    // Falsche Spalte, falscher Werttyp.
+    let mut wrong = forms.clone();
+    wrong[1].root.as_mut().unwrap().children[1]
+        .component
+        .set(data::DATA_FIELD, "plz");
+    let errors = binding_errors(&self::generation(&wrong));
+    assert!(
+        errors.iter().any(|e| e.contains("no column `plz`")),
+        "{errors:#?}"
+    );
+    let mut wrong = forms.clone();
+    wrong[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("active"), builtin::check_box())
+                    .with(data::DATA_SET, set.clone())
+                    .with(data::DATA_FIELD, "name"),
+            ),
+        )
+        .unwrap();
+    let errors = binding_errors(&self::generation(&wrong));
+    assert!(
+        errors.iter().any(|e| e.contains("shows bool values")),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn views_need_a_data_set_on_their_form() {
+    let mut forms = forms(|c| c.with(DISPLAY_FIELD, "name"), true);
+    // Data set in the data module, grid on the form: not yet.
+    forms[0]
+        .add_component(
+            Component::new(name("customer_set"), builtin::data_set())
+                .with(data::SOURCE, Value::reference(name("customers"))),
+        )
+        .unwrap();
+    forms[1]
+        .add_widget(
+            &name("window"),
+            Widget::from_component(
+                Component::new(name("customer_grid"), TypeRef::backend("gtk4", "DataGrid")).with(
+                    DATA_SOURCE,
+                    Value::reference_on(name("services"), name("customer_set")),
+                ),
+            ),
+        )
+        .unwrap();
+    let errors = binding_errors(&generation(&forms));
+    assert!(
+        errors.iter().any(|e| e.contains("is on another form")),
+        "{errors:#?}"
+    );
+    // A data set without a source.
+    let mut forms = self::forms(|c| c.with(DISPLAY_FIELD, "name"), true);
+    forms[1]
+        .add_component(Component::new(name("empty_set"), builtin::data_set()))
+        .unwrap();
+    let errors = binding_errors(&generation(&forms));
+    assert!(
+        errors.iter().any(|e| e.contains("has no `source`")),
         "{errors:#?}"
     );
 }
@@ -367,22 +511,28 @@ fn editable_forms(driver: &str) -> Vec<Form> {
         Value::Code("\"SELECT id, name, note FROM customers\"".into()),
     );
     customers.set("params", Value::List(Vec::new()));
+    forms[1]
+        .add_component(
+            Component::new(name("customer_set"), builtin::data_set())
+                .with(
+                    data::SOURCE,
+                    Value::reference_on(name("services"), name("customers")),
+                )
+                .on(data::ON_POST, HandlerName::new("customer_saving").unwrap())
+                .on(
+                    data::ON_DELETE,
+                    HandlerName::new("customer_deleting").unwrap(),
+                )
+                .on(
+                    data::ON_POST_ERROR,
+                    HandlerName::new("customer_failed").unwrap(),
+                ),
+        )
+        .unwrap();
     let grid = Component::new(name("customer_grid"), TypeRef::backend("gtk4", "DataGrid"))
-        .with(
-            DATA_SOURCE,
-            Value::reference_on(name("services"), name("customers")),
-        )
+        .with(DATA_SOURCE, Value::reference(name("customer_set")))
         .with(data::FIELDS, texts(&["name", "note"]))
-        .with(data::EDITABLE, true)
-        .on(data::ON_POST, HandlerName::new("customer_saving").unwrap())
-        .on(
-            data::ON_DELETE,
-            HandlerName::new("customer_deleting").unwrap(),
-        )
-        .on(
-            data::ON_POST_ERROR,
-            HandlerName::new("customer_failed").unwrap(),
-        );
+        .with(data::EDITABLE, true);
     forms[1]
         .add_widget(&name("window"), Widget::from_component(grid))
         .unwrap();
@@ -416,7 +566,7 @@ fn editable_data_grid_writes_back() {
         "self.customer_deleting(&old)",
         "self.customer_failed(&error)",
         // Optional<String>: leer = None.
-        "1=>{(iftext.is_empty(){Ok(None)}else{Ok::<String,String>(text.to_owned()).map(Some)}).map(|value|editing.row.note=value)",
+        "\"note\"=>{(iftext.is_empty(){Ok(None)}else{Ok::<String,String>(text.to_owned()).map(Some)}).map(|value|editing.row.note=value)}",
     ] {
         assert!(flat.contains(sql), "{sql}: {form}");
     }
@@ -425,11 +575,11 @@ fn editable_data_grid_writes_back() {
         .split_whitespace()
         .collect();
     assert!(
-        user.contains("pubfncustomer_saving(&mutself,row:&CustomerGridRow,inserted:bool)->bool"),
+        user.contains("pubfncustomer_saving(&mutself,row:&CustomerSetRow,inserted:bool)->bool"),
         "{user}"
     );
     assert!(
-        user.contains("pubfncustomer_deleting(&mutself,row:&CustomerGridRow)->bool"),
+        user.contains("pubfncustomer_deleting(&mutself,row:&CustomerSetRow)->bool"),
         "{user}"
     );
 

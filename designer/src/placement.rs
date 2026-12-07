@@ -60,6 +60,7 @@ fn row(
         default: Some(default),
         backend_specific: false,
         platforms: Default::default(),
+        choices: Vec::new(),
     }
 }
 

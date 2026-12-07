@@ -20,6 +20,10 @@ pub struct PaletteItem {
     /// Placed as a widget (else as a non-visual component).
     pub visual: bool,
     pub container: bool,
+    /// Can show a column of a data set under this backend (`data_set`,
+    /// `data_field`), or is a data grid.
+    #[serde(default)]
+    pub bindable: bool,
 }
 
 /// The types a form of `backend` can use: the core widgets (except the
@@ -44,6 +48,7 @@ pub fn palette(registry: &TypeRegistry, backend: &str) -> Vec<PaletteItem> {
             icon: t.icon.clone(),
             visual: t.kind.is_widget(),
             container: t.kind.is_container(),
+            bindable: registry.field(&t.type_ref, backend).is_some() || t.table.is_some(),
         })
         .collect();
     items.sort_by(|a, b| (&a.category, &a.type_ref.name).cmp(&(&b.category, &b.type_ref.name)));
@@ -66,6 +71,10 @@ pub struct PropertyRow {
     pub backend_specific: bool,
     /// Only on these platforms (empty = all).
     pub platforms: BTreeSet<Platform>,
+    /// Suggested values for a text property (e.g. the columns of the data
+    /// set for `data_field`); see [`column_choices`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 impl PropertyRow {
@@ -107,9 +116,73 @@ pub fn properties(
             value: component.get(&def.name).cloned(),
             backend_specific: def.backend.is_some(),
             platforms: def.platforms.clone(),
+            choices: Vec::new(),
         })
         .collect();
     Some(rows)
+}
+
+/// The column names offered for the column properties of `element`:
+/// `data_field` (the data set's source), `display_field`/`value_field`
+/// (lists: their data source; grids: the data set's source) and `fields`.
+/// `forms` is the whole project (the source may be in a data module).
+pub fn column_choices(
+    forms: &[Form],
+    form: &Form,
+    element: &ComponentName,
+    registry: &TypeRegistry,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    use tdr_core::data::{
+        COLUMNS, DATA_FIELD, DATA_SET, DATA_SOURCE, DISPLAY_FIELD, FIELDS, SOURCE, VALUE_FIELD,
+    };
+    use tdr_core::{Element, Value};
+    let mut out = std::collections::BTreeMap::new();
+    let Some(el) = form.element(element) else {
+        return out;
+    };
+    let target = |from: &Form, component: &tdr_core::Component, property: &str| {
+        let Some(Value::Reference(Some(r))) = component.get(property).map(|v| &v.value) else {
+            return None;
+        };
+        let f = forms
+            .iter()
+            .find(|f| &f.name == r.target_form(&from.name))?;
+        Some((f, f.element(&r.name)?))
+    };
+    // Spalten einer Datenquelle: `columns` oder die, die ihr Pack vorgibt.
+    let columns = |f: &Form, source: &dyn Element| -> Vec<String> {
+        let mut texts = tdr_core::data::texts(source.component().get(COLUMNS).map(|v| &v.value));
+        if texts.is_empty() {
+            texts = tdr_core::codegen::implied_columns(f, source, registry).unwrap_or_default();
+        }
+        tdr_core::data::parse_columns(&texts)
+            .map(|c| c.into_iter().map(|c| c.name).collect())
+            .unwrap_or_default()
+    };
+    let component = el.component();
+    // Über ein DataSet (Felder, Grids) oder direkt (Listen).
+    let via_set = |property: &str| {
+        let (f, set) = target(form, component, property)?;
+        let (sf, source) = target(f, set.component(), SOURCE)?;
+        Some(columns(sf, source))
+    };
+    if let Some(cols) = via_set(DATA_SET) {
+        out.insert(DATA_FIELD.to_owned(), cols);
+    }
+    let is_grid = registry
+        .get(&component.type_ref)
+        .is_some_and(|t| t.table.is_some());
+    let cols = if is_grid {
+        via_set(DATA_SOURCE)
+    } else {
+        target(form, component, DATA_SOURCE).map(|(f, source)| columns(f, source))
+    };
+    if let Some(cols) = cols {
+        for property in [DISPLAY_FIELD, VALUE_FIELD, FIELDS] {
+            out.insert(property.to_owned(), cols.clone());
+        }
+    }
+    out
 }
 
 /// The events of `element` on `form`; `forms` (the whole project) resolves

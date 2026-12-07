@@ -237,10 +237,67 @@ pub(crate) fn appearance(props: &Props<'_>, widget: &Widget, theme: &Theme) -> A
     }
 }
 
+/// The column a bound field shows (`data_set` set): `data_field`, possibly
+/// empty. `None` if the widget is not bound.
+pub(crate) fn bound_field(props: &Props<'_>, widget: &Widget) -> Option<String> {
+    matches!(
+        props.value(widget, tdr_core::data::DATA_SET),
+        Some(Value::Reference(Some(_)))
+    )
+    .then(|| {
+        props
+            .text(widget, tdr_core::data::DATA_FIELD)
+            .unwrap_or_default()
+    })
+}
+
+/// Is the widget bound to a data set (field, grid or navigator)? The
+/// designer marks it.
+pub(crate) fn is_bound(props: &Props<'_>, widget: &Widget) -> bool {
+    let grid = props
+        .registry
+        .get(&widget.component.type_ref)
+        .is_some_and(|t| t.table.is_some())
+        && matches!(
+            props.value(widget, tdr_core::data::DATA_SOURCE),
+            Some(Value::Reference(Some(_)))
+        );
+    // Der Navigator ist ohnehin als Daten-Widget erkennbar (kein Abzeichen).
+    grid || (bound_field(props, widget).is_some()
+        && widget.component.type_ref != builtin::data_navigator())
+}
+
+/// The buttons a navigator shows: what is drawn on each.
+pub(crate) fn navigator_buttons(props: &Props<'_>, widget: &Widget) -> Vec<&'static str> {
+    let shown = props.texts(widget, tdr_core::data::BUTTONS);
+    let text = matches!(
+        props.value(widget, tdr_core::data::CAPTIONS),
+        Some(Value::Enum(c)) if c == "Text"
+    );
+    tdr_core::data::NAVIGATOR_BUTTONS
+        .iter()
+        .filter(|b| shown.is_empty() || shown.iter().any(|s| s.trim() == b.0))
+        .map(|b| if text { b.2 } else { b.1 })
+        .collect()
+}
+
+/// A bound field without text of its own shows its column, like Delphi:
+/// `[name]`.
+fn bound_placeholder(props: &Props<'_>, widget: &Widget, own: Option<String>) -> Option<String> {
+    match (own, bound_field(props, widget)) {
+        (Some(t), _) if !t.is_empty() => Some(t),
+        (_, Some(column)) => Some(format!(
+            "[{}]",
+            if column.is_empty() { "?" } else { &column }
+        )),
+        (own, None) => own,
+    }
+}
+
 pub(crate) fn display_text(props: &Props<'_>, widget: &Widget) -> Option<String> {
     let type_ref = &widget.component.type_ref;
     if *type_ref == builtin::label() {
-        props.text(widget, "text")
+        bound_placeholder(props, widget, props.text(widget, "text"))
     } else if *type_ref == builtin::button() || *type_ref == builtin::check_box() {
         props.text(widget, "caption")
     } else if *type_ref == builtin::edit() {
@@ -306,6 +363,15 @@ impl Layouter<'_> {
             };
         }
         let metrics = self.theme.metrics(&widget.component.type_ref);
+        // Navigator: eine Reihe quadratischer Knöpfe (bei Text so breit wie nötig).
+        if widget.component.type_ref == builtin::data_navigator() {
+            let side = metrics.height;
+            let width: i32 = navigator_buttons(&self.props, widget)
+                .iter()
+                .map(|b| (self.theme.text_width(b) + 12).max(side) + 2)
+                .sum();
+            return ((width - 2).max(side), side);
+        }
         if !self.props.is_container(widget) {
             let scale = appearance(&self.props, widget, self.theme).font_size;
             let text = display_text(&self.props, widget)

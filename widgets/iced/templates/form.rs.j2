@@ -508,7 +508,7 @@ impl {{ form.struct }} {
                 }
             {%- endif %}
                 self.{{ c.name }}.value.selected = Some(index);
-            {%- if editable %}
+            {%- if c.props.data_source %}
                 self.{{ c.name }}_row_changed(Some(index));
             {%- endif %}
             {%- if e.on_select %}

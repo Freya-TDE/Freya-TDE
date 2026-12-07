@@ -50,13 +50,14 @@ impl {{ form.struct }} {
                 {%- endif %}{% endfor %}
                 }
             {%- endif %}
-            {%- if t == "backend:flutter/DataGrid" and c.props.editable and c.props.data_source %}
-                // Bearbeitbar: Zellen, Esc und Zeilenwechsel an die Datenbindung.
+            {%- if t == "backend:flutter/DataGrid" and c.props.data_source %}
+                // Am DataSet: Zeilenwechsel; bearbeitbar auch Zellen und Esc.
                 match event {
                     "on_select" => {
                         let index = self.{{ c.name }}.value.selected;
                         self.{{ c.name }}_row_changed(index);
                     }
+                    {%- if c.props.editable %}
                     "edit_cell" => {
                         if let (Some(row), Some(column)) = (input.index, input.number) {
                             let text = input.text.clone().unwrap_or_default();
@@ -67,6 +68,7 @@ impl {{ form.struct }} {
                         }
                     }
                     "cancel" => self.{{ c.name }}_cancel(),
+                    {%- endif %}
                     _ => {}
                 }
             {%- endif %}

@@ -37,7 +37,8 @@ pub mod inspector;
 pub mod placement;
 
 pub use inspector::{
-    EventRow, PaletteItem, PropertyRow, events, palette, properties, suggest_handler,
+    EventRow, PaletteItem, PropertyRow, column_choices, events, palette, properties,
+    suggest_handler,
 };
 pub use placement::{LayoutRowError, is_layout_row, layout_command, layout_rows};
 pub mod svg;

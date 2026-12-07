@@ -257,6 +257,54 @@ pub struct ComponentType {
     /// See [`crate::data`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<TableSpec>,
+    /// A widget that can show (and edit) one column of a data set's current
+    /// record. See [`crate::data`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<FieldSpec>,
+}
+
+/// The kind of value a bindable widget shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldValue {
+    /// `String` – fits every column (shown with `to_string`, parsed back).
+    Text,
+    /// `bool` – columns `bool` / `Option<bool>`.
+    Bool,
+    /// `i64` – integer columns.
+    Int,
+    /// `f64` – number columns.
+    Float,
+}
+
+impl FieldValue {
+    /// The Rust type of the value.
+    pub fn rust_type(self) -> &'static str {
+        match self {
+            FieldValue::Text => "String",
+            FieldValue::Bool => "bool",
+            FieldValue::Int => "i64",
+            FieldValue::Float => "f64",
+        }
+    }
+}
+
+/// How a widget is bound to a column of a data set (like Delphi's `TDBEdit`).
+///
+/// `value` is the kind of value the widget shows; `changed` names the event
+/// whose first parameter is the new value when the user edits it (empty =
+/// the widget only shows the value, like a label); `set` are statements
+/// putting `value` (a variable of [`FieldValue::rust_type`]) into the widget
+/// – MiniJinja template of the backend; context: `name`, `root`, `form`,
+/// `props`. A core type gives `value` and `changed`, each backend its `set`
+/// (`[extend.field]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldSpec {
+    pub value: FieldValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub set: String,
 }
 
 /// How a table widget shows rows and reports its selection – MiniJinja
@@ -346,6 +394,7 @@ impl ComponentType {
             data: None,
             list: None,
             table: None,
+            field: None,
         }
     }
 

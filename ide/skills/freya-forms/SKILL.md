@@ -85,5 +85,7 @@ brings further widgets (`component_types`).
 ## Wiring (provides/requires)
 
 Non-visual components refer to each other through reference properties, e.g. an SQLx `Query` to
-its `Pool`, a list widget via `data_source` to a data source. After wiring, `problems` shows
+its `Pool`, a list widget via `data_source` to a data source, a `DataSet` via `source` to a data
+source, and grids (`data_source`), fields (`data_set` + `data_field`) and navigators (`data_set`) to
+a data set on the same form. After wiring, `problems` shows
 missing requirements and cycles with codes.

@@ -2,8 +2,9 @@
 
 [Inhalt](README.md) · zurück: [7 Komponenten-Packs](07-packs.md) · weiter: [9 Erzeugter und eigener Code](09-code.md)
 
-Vorbild sind Delphis `TQuery`, `TDBLookupComboBox` und `TDBGrid`: Eine Datenquelle liefert Zeilen, Listen und
-Tabellen zeigen sie – ohne dass man den Lade-Code selbst schreibt.
+Vorbild sind Delphis `TQuery`, `TDataSet`, `TDBGrid`, `TDBEdit`, `TDBNavigator` und `TDBLookupComboBox`: Eine
+Datenquelle liefert Zeilen, ein DataSet hält sie mit einem aktuellen Datensatz, Tabellen, Felder und ein
+Navigator zeigen und bewegen ihn – ohne dass man den Lade- oder Speicher-Code selbst schreibt.
 
 ## Datenquellen
 
@@ -19,25 +20,58 @@ geboren: Option<chrono::NaiveDate>
 Die Spalten lassen sich von Hand eintragen oder im Objektinspektor per „columns aus Datenbank übernehmen“
 direkt aus der Datenbank holen.
 
-## Listen und Tabellen binden
+## Das DataSet
 
-Listen (DropDown, ListBox …) und das **DataGrid** bekommen die Eigenschaften `data_source`, `display_field`
-bzw. `fields`/`headers`, `value_field` und `load` (Start oder Manual). Der Generator schreibt dazu:
+Das **DataSet** (Palette „Data“, nicht-visuell) ist das Bindeglied: Es lädt die Zeilen seiner Datenquelle
+(`source`, z. B. eine SQLx-`Query`, auch aus dem Datenmodul `services`) und merkt sich den **aktuellen
+Datensatz** und den gerade bearbeiteten. Eigenschaften: `source`, `load` (Start oder Manual) und `read_only`.
+Alles, was an einem DataSet hängt, zeigt denselben Datensatz: wählt man im Grid eine Zeile, zeigen die Felder
+sie; blättert der Navigator weiter, folgt das Grid.
 
-- `<liste>_reload()` – lädt im Hintergrund auf Tokio, das Formular zeigt die Zeilen, wenn sie da sind,
-- `<liste>_selected_value()` – der Wert der Auswahl, typisiert nach `columns`,
-- beim DataGrid ein Zeilen-Struct `<Widget>Row` und `<grid>_selected_row()`.
+Der Generator schreibt je DataSet ein Zeilen-Struct `<DataSet>Row` mit allen Spalten und die Methoden
+`<ds>_reload()`, `<ds>_current()`, `<ds>_first()`/`_prior()`/`_next()`/`_last()`/`_goto(index)`,
+`<ds>_edit()`, `<ds>_edit_field(spalte, text)`, `<ds>_post()`, `<ds>_cancel()`, `<ds>_insert()` und
+`<ds>_delete()` – alles auch aus eigenem Code aufrufbar.
 
-## Bearbeiten im DataGrid
+Vorerst muss das DataSet im selben Formular liegen wie die Widgets, die es zeigen (die Datenquelle darf in
+einem Datenmodul liegen). DataSets in Datenmodulen und Master/Detail kommen später.
 
-Mit `editable` lassen sich Zellen ändern, wie bei einem `TDataSet`:
+## Tabellen, Felder und Navigator
 
-- Gespeichert wird **je Zeile** – beim Wechsel in eine andere Zeile oder mit Enter; **Esc** verwirft.
-- Neue und gelöschte Zeilen über `<grid>_insert()` und `<grid>_delete()` (für eigene Knöpfe).
+- **DataGrid:** `data_source` zeigt auf ein DataSet; `fields`/`headers` wählen und benennen die Spalten,
+  `value_field` die Schlüsselspalte für `<grid>_selected_value()`. Die gewählte Zeile ist der aktuelle
+  Datensatz (`<grid>_selected_row()`).
+- **Felder:** Jedes bindbare Widget – Label, Edit, CheckBox und in jedem Backend Memo, Switch und Slider
+  (GTK und egui auch das Drehfeld, Slint die SpinBox) – hat in der
+  Kategorie „Data“ des Objektinspektors `data_set` und `data_field`. Für `data_field` bietet der
+  Objektinspektor die Spalten der Datenquelle zur Auswahl an. Ein gebundenes Feld zeigt die Spalte des
+  aktuellen Datensatzes; was der Nutzer eintippt, geht in den Datensatz (ein eigener Handler für
+  `on_change`/`on_toggle` wird danach trotzdem aufgerufen). Eine CheckBox braucht eine `bool`-Spalte,
+  Zahlen-Widgets eine Zahlenspalte, Text passt zu jeder Spalte.
+- **DataNavigator** (Palette „Data“): Knöpfe wie bei Delphi – Erster, Vorheriger, Nächster, Letzter, Neu,
+  Löschen, Bearbeiten, Speichern, Verwerfen, Neu laden. `buttons` wählt die sichtbaren Knöpfe (leer = alle),
+  `captions` zeigt Symbole (⏮ ◀ ▶ ⏭ …) oder Wörter.
+
+Woran man im Designer erkennt, was gebunden ist: Der Paletten-Tooltip sagt „an ein DataSet bindbar“, gebundene
+Widgets tragen oben rechts ein kleines Datenbank-Abzeichen, ein gebundenes Feld ohne eigenen Text zeigt den
+Spaltennamen wie `[name]`, und das Struktur-Fenster schreibt `→ dataset.spalte` dazu.
+
+**Nachschlagelisten** (DropDown, ListBox, ImageScrollBox …) binden weiter direkt an eine Datenquelle:
+`data_source`, `display_field`, `value_field` und `load`; dazu `<liste>_reload()` und
+`<liste>_selected_value()`.
+
+## Bearbeiten und Speichern
+
+Bearbeitet wird wie bei einem `TDataSet`, über das Grid (`editable`), über Felder oder aus eigenem Code:
+
+- Gespeichert wird **je Datensatz** – beim Wechsel zu einem anderen, mit Enter im Grid, mit „Speichern“ im
+  Navigator oder `<ds>_post()`; **Esc** bzw. „Verwerfen“ verwirft.
 - Eingaben werden nach dem Spaltentyp gelesen; „zwei“ in einer `i64`-Spalte wird abgelehnt. Bei `Option<…>`
-  ist eine leere Zelle `None`.
-- Ereignisse: `on_post(row, inserted) -> bool` (mit `false` bleibt die Zeile in Bearbeitung, etwa für eine
-  Prüfung), `on_delete(row) -> bool`, `on_post_error(error)`.
+  ist eine leere Eingabe `None`.
+- Ereignisse am DataSet: `on_move(index)` (anderer Datensatz), `on_post(row, inserted) -> bool` (mit `false`
+  bleibt der Datensatz in Bearbeitung, etwa für eine Prüfung), `on_delete(row) -> bool`,
+  `on_post_error(error)`.
+- `read_only` sperrt Bearbeiten, Neu und Löschen.
 
 **Automatisch zurückschreiben:** Bekommt die SQLx-`Query` zusätzlich `table` und `key` (Schlüsselspalten),
 erzeugt Freya TDE `UPDATE`, `INSERT` und `DELETE` mit gebundenen Parametern (`$1` bei PostgreSQL, `?` bei
@@ -45,7 +79,7 @@ MySQL und SQLite) und schreibt im Hintergrund. Mit `generated_key` lässt das `I
 Datenbank vergibt ihn), danach wird neu geladen. Ohne `table` gibt es nur die Ereignisse, und Sie schreiben
 selbst. Getestet gegen SQLite, PostgreSQL und MariaDB.
 
-Wie jedes Backend die Bearbeitung darstellt, steht in [Kapitel 16](16-probleme.md#grenzen-der-ui-backends).
+Wie jedes Backend die Bearbeitung im Grid darstellt, steht in [Kapitel 16](16-probleme.md#grenzen-der-ui-backends).
 
 ## Der Schema-Browser
 

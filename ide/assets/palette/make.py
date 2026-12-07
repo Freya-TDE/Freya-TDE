@@ -124,6 +124,19 @@ ICONS = {
                 + f"<path d='M9 20c0 3 7 6 15 6s15-3 15-6M9 29c0 3 7 6 15 6s15-3 15-6' fill='none' stroke='{LINE}' stroke-width='1.5'/>",
     "table": rect(5, 8, 38, 32, 3) + f"<path d='M6 9h36v8H6z' fill='{BLUE}'/>"
              + f"<path d='M5 17h38M5 25h38M5 33h38M18 8v32M31 8v32' stroke='{LINE}' stroke-width='1.5'/>",
+    # DataSet: Zeilen mit dem aktuellen Datensatz (blau) und Zeiger davor.
+    "dataset": rect(9, 7, 34, 34, 3) + f"<path d='M10 8h32v7H10z' fill='{PALE}'/>"
+               + f"<path d='M9 15h34M9 23h34M9 31h34' stroke='{LINE}' stroke-width='1.5'/>"
+               + f"<rect x='10' y='24' width='32' height='6.5' fill='{BLUE}'/>"
+               + f"<path d='M1 21.5l6 5.5-6 5.5z' fill='{BLUE}'/>",
+    # DataNavigator: Knopfreihe ⏮ ◀ ▶.
+    "datanavigator": "".join(rect(x, 13, 14, 22, 3, fill=SOFT) for x in (2, 17, 32))
+                     + f"<path d='M6 18v12M13 18l-5 6 5 6z' fill='{INK}' stroke='{INK}' stroke-width='2' stroke-linejoin='round'/>"
+                     + f"<path d='M27 18l-6 6 6 6z' fill='{INK}'/><path d='M37 18l6 6-6 6z' fill='{BLUE}'/>",
+    # Abzeichen gebundener Widgets im Designer: kleine Datenbank.
+    "bound": f"<path d='M10 12v24c0 4 6 7 14 7s14-3 14-7V12' fill='{BLUE}' stroke='#ffffff' stroke-width='3'/>"
+             + f"<ellipse cx='24' cy='12' rx='14' ry='6' fill='{PALE}' stroke='#ffffff' stroke-width='3'/>"
+             + f"<path d='M10 22c0 4 6 7 14 7s14-3 14-7' fill='none' stroke='#ffffff' stroke-width='2.5'/>",
     "globe": f"<circle cx='24' cy='24' r='18' fill='{PALE}' stroke='{LINE}' stroke-width='2'/>"
              + f"<ellipse cx='24' cy='24' rx='8' ry='18' fill='none' stroke='{BLUE}' stroke-width='2'/>"
              + f"<path d='M6 24h36M9 15h30M9 33h30' stroke='{BLUE}' stroke-width='2'/>",
