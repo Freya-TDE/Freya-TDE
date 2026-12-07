@@ -1,0 +1,147 @@
+# Changelog
+
+All notable changes to Freya TDE. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
+[Semantic Versioning](https://semver.org/). Downloads: [GitHub releases](https://github.com/Freya-TDE/Freya-TDE/releases),
+the DS-Launcher and Homebrew (`freya-tde/tap/freya-tde`). RUF and the CT-Editor have their own changelogs
+([RUF](RUF/CHANGELOG.md), [CT-Editor](CT-Editor/CHANGELOG.md)).
+
+*Alle wichtigen Änderungen an Freya TDE, neueste Version oben. Die Einträge sind englisch wie die
+Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf Deutsch und Englisch.*
+
+## [Unreleased]
+
+### Changed
+- Handbook chapter 2: DS-Launcher prerequisites in tabs per program and "Optional", new screenshots.
+- Release workflow: the Rust cache is warmed on `main` and restored by the release runs (build jobs take
+  minutes instead of a quarter of an hour).
+
+## [0.4.0] – 2026-12-06
+
+### Added
+- Maximizing the main window arranges all windows: full width, tool windows to the screen edges, messages
+  at the task bar with 7 terminal lines, designer and code editor in between; a second click restores
+  everything. Designer and code editor snap into place at start; tool windows cannot be maximized.
+- Terminal: choice of the shell (settings: System or a shell found – `/etc/shells` on Linux/macOS; cmd,
+  PowerShell, PowerShell 7, Git Bash or MSYS2 Bash, WSL with an installed distribution on Windows), "▾"
+  next to "+ New" opens a terminal with another shell.
+- Handbook: screenshots of the windows (de/en), made by the example `doc_screenshots`.
+
+### Changed
+- New standard window arrangement (main window flush top left, nothing covers the palette); windows
+  without a stored position use it, windows that are undocked return to their old place.
+- The main window fits its height to the palette.
+- Natural widths for buttons and drop-downs instead of fixed ones.
+- RUF 0.4.1 – 0.4.3.
+
+### Fixed
+- Windows: ConPTY waited for the answer to the cursor position request before the shell showed anything;
+  Quit froze the IDE while closing the pseudo console.
+- Windows: no `\\?\` in paths and titles; Git works with MSYS2's git; windows keep their size (title bar).
+- Windows: the shell list shows WSL only with a distribution and names MSYS2's bash correctly.
+- macOS: focus and Command-key shortcuts (RUF), symbols missing in the fonts GTK uses on macOS.
+- Designer: children keep their place when a container switches to absolute positioning.
+
+## [0.3.0] – 2026-11-28
+
+### Added
+- Seventh UI backend **freya** (freyaui.dev, an independent project by marc2332, MIT – not related to
+  Freya TDE): all of freya's components in the palette, feature widgets (markdown, code editor with
+  tree-sitter languages, terminal, chart, canvas, camera, video, HTML view, Lucide icons), style, animation
+  and events on every widget, window switches, tray, further forms as windows, router, translations with
+  Fluent, switches for freya-radio, freya-query and freya-sdk. freya's own AI skill is embedded with its
+  license.
+- Pack format: `[pack] title`, backend-wide widget properties and events, conditional backend
+  dependencies; templates get the used types.
+
+## [0.2.2] – 2026-11-27
+
+### Fixed
+- Windows 10/11: windows keep their size across restarts (RUF learns the title bar offset); the main
+  window is no longer cut off.
+
+## [0.2.1] – 2026-11-27
+
+### Added
+- Code window: tabs can be reordered by dragging.
+
+### Fixed
+- Windows 11: the drag icon no longer stays on screen.
+- Debugger buttons sized for the theme.
+
+## [0.2.0] – 2026-11-26
+
+### Added
+- English version: user interface, messages and errors, packs and palette, AI texts in English. The
+  language follows the system and can be chosen in the settings.
+
+## [0.1.6] – 2026-11-25
+
+### Changed
+- The designer is above the code window at start; lower minimum height of the main window on Linux and
+  macOS.
+
+### Added
+- `FREYA_TDE_DEBUG_WINDOWS` for window diagnostics.
+
+## [0.1.5] – 2026-11-25
+
+### Fixed
+- Window places are applied again once the start-up resizing is done (RUF 0.3.4).
+
+## [0.1.4] – 2026-11-25
+
+### Fixed
+- Terminal and Git graph follow light/dark at once; the database hint wraps below the buttons (RUF 0.3.3).
+
+## [0.1.3] – 2026-11-20
+
+### Added
+- All tool windows dock and undock by their grip (the project manager is its own window).
+- Code editor: close tabs with "x" or the middle mouse button; drag a tab out into its own window and back.
+
+### Fixed
+- Context menus reach their window while docked.
+- Windows: minimum height of the main window, so the palette and the status line fit.
+
+## [0.1.2] – 2026-11-18
+
+### Fixed
+- Windows: no console window (GUI subsystem, child processes start hidden), program icon in the `.exe`,
+  the theme setting is applied again after start.
+- Debugger: finds `lldb-dap` in `%ProgramFiles%\LLVM\bin` (winget's LLVM is not in the `PATH`).
+
+## [0.1.1] – 2026-11-17
+
+### Changed
+- The CT-Editor is no longer bundled: the DS-Launcher installs it along, Homebrew as a dependency; Freya TDE
+  finds it next to its own folder.
+
+## [0.1.0] – 2026-11-17
+
+First release.
+
+- Component model with properties, events, provides/requires, dependency graph and code generation
+  (`tdr-core`); packs as TOML (`components/`, `widgets/`).
+- Designer with palette, object inspector, structure, layouts, sizes in percent and anchors.
+- UI backends GTK 4, egui, iced, Slint, Flutter and WebView; data binding of lists and tables (SQLx,
+  Redis), editing in the data grid, pictures.
+- Code editor (GtkSourceView 5) with rust-analyzer, code completion like the Lazarus CodeTools, snippets,
+  tool bar (check, clippy, format, test, update, docs, SQLx prepare).
+- Debugger (DAP with `lldb-dap` or `gdb`), source control with Git, project manager, database window,
+  terminal, AI window with several providers and signed skill packs.
+- New project wizard, free-floating windows with stored arrangement, handbook in German and English.
+
+[Unreleased]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.6...v0.2.0
+[0.1.6]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Freya-TDE/Freya-TDE/releases/tag/v0.1.0
