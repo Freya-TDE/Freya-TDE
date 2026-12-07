@@ -275,6 +275,60 @@ fn main() {
     shot(ide.wizard_window().widget(), "wizard");
     ide.wizard_window().hide();
 
+    // Datenbindung: Query im Datenmodul, im Formular ein DataSet mit Grid,
+    // gebundenen Feldern und Navigator (Kapitel 8).
+    let reference = |path: &str| serde_json::json!({ "Reference": path });
+    let texts = |items: &[&str]| {
+        serde_json::json!({ "List": items.iter().map(|t| serde_json::json!({ "Text": t })).collect::<Vec<_>>() })
+    };
+    let data_commands = vec![
+        serde_json::json!({"command": "add_component", "form": "services", "type": "pack:sqlx/Query", "name": "contact_query"}),
+        serde_json::json!({"command": "set_property", "form": "services", "element": "contact_query", "property": "pool", "value": reference("db")}),
+        serde_json::json!({"command": "set_property", "form": "services", "element": "contact_query", "property": "sql", "value": {"Code": "\"SELECT id, name, email FROM contact ORDER BY name\""}}),
+        serde_json::json!({"command": "set_property", "form": "services", "element": "contact_query", "property": "columns", "value": texts(&["id: i64", "name: String", "email: Option<String>"])}),
+        serde_json::json!({"command": "add_form", "name": "contact_form"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "window", "property": "title", "value": text(t("Kontakte bearbeiten", "Edit contacts"))}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "window", "property": "size", "value": {"Size": {"width": 420, "height": 380}}}),
+        serde_json::json!({"command": "add_component", "form": "contact_form", "type": "core/DataSet", "name": "contacts"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contacts", "property": "source", "value": reference("services::contact_query")}),
+        serde_json::json!({"command": "add_widget", "form": "contact_form", "parent": "window", "type": "backend:gtk4/DataGrid", "name": "contact_grid"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_grid", "property": "data_source", "value": reference("contacts")}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_grid", "property": "fields", "value": texts(&["name", "email"])}),
+        serde_json::json!({"command": "add_widget", "form": "contact_form", "parent": "window", "type": "core/Edit", "name": "contact_name"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_name", "property": "data_set", "value": reference("contacts")}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_name", "property": "data_field", "value": text("name".into())}),
+        serde_json::json!({"command": "add_widget", "form": "contact_form", "parent": "window", "type": "core/Edit", "name": "contact_email"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_email", "property": "data_set", "value": reference("contacts")}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_email", "property": "data_field", "value": text("email".into())}),
+        serde_json::json!({"command": "add_widget", "form": "contact_form", "parent": "window", "type": "core/DataNavigator", "name": "contact_nav"}),
+        serde_json::json!({"command": "set_property", "form": "contact_form", "element": "contact_nav", "property": "data_set", "value": reference("contacts")}),
+    ];
+    ide.run_commands(&serde_json::Value::Array(data_commands).to_string())
+        .expect("data binding commands");
+    ide.save();
+    ide.open_project_file("src/contact_form.ftdr");
+    pump(800);
+    ide.select(vec![tdr_core::ComponentName::new("contact_email").unwrap()]);
+    for name in [window::DESIGNER, window::INSPECTOR, window::STRUCTURE] {
+        ide.show_window(name);
+    }
+    // Groß genug für die Kategorie „Data“ und die gebundenen Widgets im Baum.
+    for (name, width, height) in [(window::INSPECTOR, 320, 960), (window::STRUCTURE, 360, 760)] {
+        if let Some((_, w)) = ide_window(&ide, name) {
+            w.set_size(width, height);
+        }
+    }
+    pump(1200);
+    for (name, file) in [
+        (window::DESIGNER, "dataset-designer"),
+        (window::INSPECTOR, "dataset-inspector"),
+        (window::STRUCTURE, "dataset-structure"),
+    ] {
+        if let Some((_, w)) = ide_window(&ide, name) {
+            shot(&w, file);
+        }
+    }
+
     let _ = std::fs::remove_dir_all(&home);
 }
 
