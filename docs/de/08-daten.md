@@ -56,6 +56,10 @@ Woran man im Designer erkennt, was gebunden ist: Der Paletten-Tooltip sagt „an
 Widgets tragen oben rechts ein kleines Datenbank-Abzeichen, ein gebundenes Feld ohne eigenen Text zeigt den
 Spaltennamen wie `[name]`, und das Struktur-Fenster schreibt `→ dataset.spalte` dazu.
 
+![Designer: DataSet „contacts“ in der Komponentenleiste, Grid, zwei gebundene Felder und der Navigator](../images/dataset-designer-de.png)
+
+![Objektinspektor mit der Kategorie „Data“ (data_set, data_field mit Spaltenauswahl) und das Struktur-Fenster mit den Bindungen](../images/dataset-inspector-de.png) ![Struktur](../images/dataset-structure-de.png)
+
 **Nachschlagelisten** (DropDown, ListBox, ImageScrollBox …) binden weiter direkt an eine Datenquelle:
 `data_source`, `display_field`, `value_field` und `load`; dazu `<liste>_reload()` und
 `<liste>_selected_value()`.

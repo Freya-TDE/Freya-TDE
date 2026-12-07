@@ -54,6 +54,10 @@ How the designer shows what is bound: the palette tooltip says "can be bound to 
 carry a small database badge at the top right, a bound field without text of its own shows its column like
 `[name]`, and the Structure window adds `→ dataset.column`.
 
+![Designer: data set "contacts" in the component bar, a grid, two bound fields and the navigator](../images/dataset-designer-en.png)
+
+![Object inspector with the category "Data" (data_set, data_field with the column choice) and the Structure window with the bindings](../images/dataset-inspector-en.png) ![Structure](../images/dataset-structure-en.png)
+
 **Lookup lists** (DropDown, ListBox, ImageScrollBox …) still bind directly to a data source: `data_source`,
 `display_field`, `value_field` and `load`; with `<list>_reload()` and `<list>_selected_value()`.
 
