@@ -15,7 +15,7 @@ Symbol (Vorbild: TTimer, TQuery, DataModule). Jedes Pack ist ein Ordner `compone
 | `ws` | `Client`, `Endpoint` | WebSocket-Client (ws/wss) und Endpunkt am Axum-Router |
 | `http` | `Client`, `Request` | reqwest-Client; `Request` mit `on_response`, wahlweise Datenquelle (JSON) |
 
-TLS läuft überall über rustls mit dem Provider `ring`.
+TLS läuft überall über rustls. Den Provider wählt die Eigenschaft `tls` der Clients: `AwsLc` (Vorgabe; aws-lc-rs mit Post-Quanten-Schlüsseltausch, schützt aufgezeichneten Verkehr auch gegen künftige Quantenrechner) oder `Ring` (kleiner und schneller gebaut, nur klassischer Schlüsseltausch; von rustls als veraltet markiert).
 
 ## Wie Packs zusammenspielen
 

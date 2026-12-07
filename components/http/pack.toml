@@ -1,5 +1,5 @@
-# HTTP-Client mit reqwest 0.13 (MIT OR Apache-2.0), TLS über rustls (Provider ring)
-# HTTP client with reqwest, TLS via rustls (ring)
+# HTTP-Client mit reqwest 0.13 (MIT OR Apache-2.0), TLS über rustls (Provider aws-lc-rs, wahlweise ring)
+# HTTP client with reqwest, TLS via rustls (aws-lc-rs, optionally ring)
 #
 # `Client` ist ein vorbereiteter reqwest::Client (Basis-URL, Zeitlimit,
 # Kopfzeilen). `Request` ist eine Anfrage darauf: `<name>_send()` schickt sie
@@ -25,8 +25,16 @@ provides = [{ capability = "http.client", description = "An HTTP client" }]
 requires = [{ capability = "tokio.runtime", description = "reqwest runs on Tokio" }]
 cargo = [
     { crate = "reqwest", version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2"] },
-    { crate = "rustls", version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] },
+    { crate = "rustls", version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "logging", "tls12"], when = { tls = "AwsLc" } },
+    { crate = "rustls", version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"], when = { tls = "Ring" } },
 ]
+
+[component.properties.tls]
+type = "enum"
+variants = ["AwsLc", "Ring"]
+default = "AwsLc"
+category = "Connection"
+description = "TLS provider of rustls: AwsLc (default; post-quantum key exchange X25519MLKEM768, larger build) or Ring (smaller and simpler to build, classic key exchange only; deprecated by rustls)"
 
 [component.properties.base_url]
 type = "text"
@@ -58,11 +66,14 @@ description = "Headers sent with every request, as `Name: value`"
 type = "reqwest::Client"
 init = """
 {
-    // TLS mit ring (einmal je Programm).
-    // rustls 0.23.48 markiert ring als veraltet (keine Post-Quanten-Verfahren);
-    // Freya TDE bleibt bei ring (kein aws-lc, siehe CLAUDE.md), bis anders entschieden.
+    // TLS-Provider (einmal je Programm): aws-lc-rs mit Post-Quanten-Schlüsseltausch
+    // oder ring (von rustls 0.23.48 an als veraltet markiert).
+    {%- if props.tls == "Ring" %}
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
+    {%- else %}
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    {%- endif %}
     let lines: Vec<&str> = {{ rust.headers }};
     let mut headers = reqwest::header::HeaderMap::new();
     for line in lines {
