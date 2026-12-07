@@ -23,8 +23,10 @@ Den DS-Launcher selbst gibt es auf [catalog.dragon-software.net](https://catalog
 Befehl im Terminal bzw. in PowerShell). Sein Reiter „Voraussetzungen“ zeigt, was Freya TDE zum Arbeiten
 braucht, und richtet Fehlendes ein: rust-analyzer per Klick, den Debugger (lldb-dap aus LLVM) über die
 Paketverwaltung des Systems – der Befehl steht zum Kopieren oder Ausführen da. Versteckte Abhängigkeiten
-erkennt er mit: lldb-dap startet unter Windows nur mit Python, also bietet er danach Python an.
-Aufgenommen auf einem frischen Windows 11:
+erkennt er mit: lldb-dap startet unter Windows nur mit Python, also bietet er danach Python an. Seit
+DS-Launcher 0.4 hat die Seite einen Reiter je Programm (was Freya TDE bzw. der CT-Editor braucht) und
+einen Reiter „Optional“ für nützliche Werkzeuge wie Git und die GitHub-CLI (`gh`); welches Programm was
+braucht, steht im Katalog. Aufgenommen auf einem frischen Windows 11 (noch ohne die Reiter):
 
 ![DS-Launcher, Voraussetzungen vorher: rust-analyzer und Debugger fehlen](../images/launcher-prerequisites-before.png)
 
