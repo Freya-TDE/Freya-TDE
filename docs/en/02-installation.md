@@ -24,13 +24,15 @@ through the system's package manager – the command is shown to copy or run. It
 too: lldb-dap only starts with Python on Windows, so it offers Python next. Since DS-Launcher 0.4 the page has
 a tab per program (what Freya TDE or the CT-Editor needs) and a tab "Optional" for useful tools such as Git
 and the GitHub CLI (`gh`); which program needs what comes from the catalog. Taken on a fresh Windows 11
-(still without the tabs; the launcher's own interface is German for now):
+(the first two pictures still without the tabs; the launcher's own interface is German for now):
 
 ![DS-Launcher, prerequisites before: rust-analyzer and debugger missing](../images/launcher-prerequisites-before.png)
 
 ![lldb-dap is there, Python still missing](../images/launcher-prerequisites-python.png)
 
-![After: everything set up](../images/launcher-prerequisites-after.png)
+![After: everything set up, tab "Freya TDE"](../images/launcher-prerequisites-after.png)
+
+![Tab "Optional": Git and GitHub CLI still missing](../images/launcher-prerequisites-optional.png)
 
 ## Building from source
 

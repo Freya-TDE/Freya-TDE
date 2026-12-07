@@ -26,13 +26,16 @@ Paketverwaltung des Systems – der Befehl steht zum Kopieren oder Ausführen da
 erkennt er mit: lldb-dap startet unter Windows nur mit Python, also bietet er danach Python an. Seit
 DS-Launcher 0.4 hat die Seite einen Reiter je Programm (was Freya TDE bzw. der CT-Editor braucht) und
 einen Reiter „Optional“ für nützliche Werkzeuge wie Git und die GitHub-CLI (`gh`); welches Programm was
-braucht, steht im Katalog. Aufgenommen auf einem frischen Windows 11 (noch ohne die Reiter):
+braucht, steht im Katalog. Aufgenommen auf einem frischen Windows 11 (die ersten beiden Bilder noch ohne
+die Reiter):
 
 ![DS-Launcher, Voraussetzungen vorher: rust-analyzer und Debugger fehlen](../images/launcher-prerequisites-before.png)
 
 ![lldb-dap ist da, Python fehlt noch](../images/launcher-prerequisites-python.png)
 
-![Danach: alles eingerichtet](../images/launcher-prerequisites-after.png)
+![Danach: alles eingerichtet, Reiter „Freya TDE“](../images/launcher-prerequisites-after.png)
+
+![Reiter „Optional“: Git und GitHub-CLI fehlen noch](../images/launcher-prerequisites-optional.png)
 
 ## Aus den Quellen bauen
 
