@@ -536,6 +536,18 @@ impl Painter<'_> {
                     );
                 }
             }
+            // Navigator: Knopfreihe wie TDBNavigator.
+            "navigator" => {
+                let mut x = r.x;
+                for button in crate::layout::navigator_buttons(&self.props, widget) {
+                    let w = (self.theme.text_width(button) + 12).max(r.height);
+                    let b = Rect::new(x, r.y, w, r.height);
+                    self.out
+                        .push(rect(b, Some(c.control), Some(c.control_border), radius));
+                    self.text_centered(b, button, text_color);
+                    x += w + 2;
+                }
+            }
             "link" => {
                 let text = if caption.is_empty() {
                     self.props.text(widget, "uri").unwrap_or_default()
@@ -888,7 +900,13 @@ impl Painter<'_> {
                 .push(rect(r, Some(input), Some(border), self.theme.radius));
             let padding = self.theme.metrics(type_ref).padding_x;
             let text = self.props.text(widget, "text").unwrap_or_default();
-            if text.is_empty() {
+            let bound = crate::layout::bound_field(&self.props, widget);
+            if text.is_empty() && bound.is_some() {
+                // Gebunden: der Spaltenname wie bei Delphi.
+                let column = bound.unwrap_or_default();
+                let shown = format!("[{}]", if column.is_empty() { "?" } else { &column });
+                self.text_in(r, r.x + padding, &shown, placeholder_color, false);
+            } else if text.is_empty() {
                 let placeholder = self.props.text(widget, "placeholder").unwrap_or_default();
                 self.text_in(r, r.x + padding, &placeholder, placeholder_color, false);
             } else if self.props.bool(widget, "password", false) {
@@ -959,6 +977,14 @@ impl Painter<'_> {
             }
         }
 
+        // Gebunden (Feld, Grid): kleines Datenbank-Abzeichen oben rechts.
+        if crate::layout::is_bound(&self.props, widget) && r.width >= 20 && r.height >= 14 {
+            let size = 12.min(r.height - 2);
+            self.out.push(Primitive::Icon {
+                rect: Rect::new(r.right() - size - 1, r.y + 1, size, size),
+                name: "bound".into(),
+            });
+        }
         // Hidden widgets stay visible in the designer, dimmed.
         if !self.props.bool(widget, "visible", true) {
             let mut veil = c.window;

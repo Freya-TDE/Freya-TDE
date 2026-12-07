@@ -343,11 +343,15 @@ impl MainWindow {
                 tdr_core::Origin::Pack(pack) => format!("{} ({pack})", item.type_ref.name),
                 _ => item.type_ref.name.clone(),
             };
-            let tip = if item.description.is_empty() {
+            let mut tip = if item.description.is_empty() {
                 title
             } else {
                 format!("{title} – {}", item.description)
             };
+            // Bindbar an ein DataSet (Felder, Grids): steht im Tooltip.
+            if item.bindable {
+                tip.push_str(&tr!("main.palette_bindable"));
+            }
             button.widget().set_tool_tip(&tip);
             let type_ref = item.type_ref.clone();
             button.on_clicked(with0(ide, move |ide| ide.arm(Some(type_ref.clone()))));

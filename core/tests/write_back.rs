@@ -76,18 +76,33 @@ fn forms(driver: &str, url: &str) -> Vec<Form> {
         "egui",
         Widget::new(name("window"), builtin::form()),
     );
+    main.add_component(
+        Component::new(name("records"), builtin::data_set())
+            .with(
+                data::SOURCE,
+                Value::reference_on(name("services"), name("rows")),
+            )
+            .with(data::LOAD, Value::Enum("Manual".into()))
+            .on(data::ON_POST_ERROR, HandlerName::new("failed").unwrap()),
+    )
+    .unwrap();
     main.add_widget(
         &name("window"),
         Widget::from_component(
             Component::new(name("grid"), TypeRef::backend("egui", "DataGrid"))
-                .with(
-                    DATA_SOURCE,
-                    Value::reference_on(name("services"), name("rows")),
-                )
+                .with(DATA_SOURCE, Value::reference(name("records")))
                 .with(data::FIELDS, texts(&["name", "note"]))
-                .with(data::EDITABLE, true)
-                .with(data::LOAD, Value::Enum("Manual".into()))
-                .on(data::ON_POST_ERROR, HandlerName::new("failed").unwrap()),
+                .with(data::EDITABLE, true),
+        ),
+    )
+    .unwrap();
+    // Ein gebundenes Feld bearbeitet denselben Datensatz.
+    main.add_widget(
+        &name("window"),
+        Widget::from_component(
+            Component::new(name("name_edit"), builtin::edit())
+                .with(data::DATA_SET, Value::reference(name("records")))
+                .with(data::DATA_FIELD, "name"),
         ),
     )
     .unwrap();
@@ -138,9 +153,9 @@ fn main() {{
     for statement in [{create}] {{
         runtime.block_on(sqlx::query(statement).execute(&app.services.db)).unwrap();
     }}
-    app.main_form.grid_reload();
+    app.main_form.records_reload();
     settle(&mut app);
-    println!("loaded={{}}", app.main_form.grid_rows.len());
+    println!("loaded={{}} field={{}}", app.main_form.records_rows.len(), app.main_form.name_edit.value);
 
     // Ändern: Name und Notiz der ersten Zeile, Enter.
     app.main_form.grid_edit_cell(0, 0, "Apfelbaum").unwrap();
@@ -151,19 +166,27 @@ fn main() {{
 
     // Neu: eine Zeile anfügen, füllen, speichern (danach wird neu geladen).
     assert!(app.main_form.grid_insert());
-    let last = app.main_form.grid_rows.len() - 1;
+    let last = app.main_form.records_rows.len() - 1;
     app.main_form.grid_edit_cell(last, 0, "Quitte").unwrap();
     app.main_form.grid_edit_cell(last, 1, "neu").unwrap();
     assert!(app.main_form.grid_post());
     settle(&mut app);
     settle(&mut app);
-    println!("inserted={{}} rows={{}}", table(&runtime, &app), app.main_form.grid_rows.len());
+    println!("inserted={{}} rows={{}}", table(&runtime, &app), app.main_form.records_rows.len());
 
     // Löschen: die zweite Zeile.
-    app.main_form.grid.value.selected = Some(1);
+    assert!(app.main_form.records_goto(Some(1)));
+    println!("field={{}}", app.main_form.name_edit.value);
     assert!(app.main_form.grid_delete());
     settle(&mut app);
     println!("deleted={{}}", table(&runtime, &app));
+
+    // Über das gebundene Feld: der Nutzer tippt in den ersten Datensatz.
+    assert!(app.main_form.records_first());
+    app.main_form.freya_field_name_edit("Apfel");
+    assert!(app.main_form.records_post());
+    settle(&mut app);
+    println!("typed={{}}", table(&runtime, &app));
 }}
 "#
     )
@@ -208,10 +231,12 @@ fn run(driver: &str, url: &str, create: &[&str]) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{driver}:\n{stdout}\n{stderr}");
     for line in [
-        "loaded=2",
+        "loaded=2 field=Apfel",
         "updated=Apfelbaum/-,Birne/saftig",
         "inserted=Apfelbaum/-,Birne/saftig,Quitte/neu rows=3",
+        "field=Birne",
         "deleted=Apfelbaum/-,Quitte/neu",
+        "typed=Apfel/-,Quitte/neu",
     ] {
         assert!(
             stdout.contains(line),

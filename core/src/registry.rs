@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::backend::BackendDescriptor;
-use crate::component_type::{CodegenSpec, ComponentType, ListSpec};
+use crate::component_type::{CodegenSpec, ComponentType, FieldSpec, ListSpec};
 use crate::error::ModelError;
 use crate::property::PropertyDef;
 use crate::type_ref::TypeRef;
@@ -21,6 +21,9 @@ pub struct TypeRegistry {
     /// (backend, type) → how this backend fills a list widget of the core
     /// (e.g. its code for `core/ImageScrollBox`).
     lists: BTreeMap<(String, TypeRef), ListSpec>,
+    /// (backend, type) → how this backend puts a value into a bindable
+    /// widget (`set` of [`FieldSpec`]), e.g. its code for `core/Edit`.
+    fields: BTreeMap<(String, TypeRef), String>,
     backends: BTreeMap<String, BackendDescriptor>,
 }
 
@@ -109,6 +112,32 @@ impl TypeRegistry {
         }
         self.lists.insert((backend.into(), type_ref.clone()), spec);
         Ok(())
+    }
+
+    /// Sets how `backend` puts a value into a bindable widget (the `set`
+    /// template of its [`FieldSpec`]).
+    pub fn extend_field(
+        &mut self,
+        backend: impl Into<String>,
+        type_ref: &TypeRef,
+        set: String,
+    ) -> Result<(), ModelError> {
+        if !self.types.contains_key(type_ref) {
+            return Err(ModelError::UnknownType(type_ref.clone()));
+        }
+        self.fields.insert((backend.into(), type_ref.clone()), set);
+        Ok(())
+    }
+
+    /// How `type_ref` is bound to a data set column under `backend`: the
+    /// type's [`FieldSpec`] with the backend's `set` (`None` if the type is
+    /// not bindable or the backend gives no `set`).
+    pub fn field(&self, type_ref: &TypeRef, backend: &str) -> Option<FieldSpec> {
+        let mut spec = self.types.get(type_ref)?.field.clone()?;
+        if let Some(set) = self.fields.get(&(backend.to_owned(), type_ref.clone())) {
+            spec.set = set.clone();
+        }
+        (!spec.set.trim().is_empty()).then_some(spec)
     }
 
     /// How `type_ref` is filled from a data source under `backend`: the

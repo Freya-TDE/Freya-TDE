@@ -58,6 +58,76 @@ pub fn image_scroll_box() -> TypeRef {
     TypeRef::core("ImageScrollBox")
 }
 
+pub fn data_set() -> TypeRef {
+    TypeRef::core("DataSet")
+}
+
+pub fn data_navigator() -> TypeRef {
+    TypeRef::core("DataNavigator")
+}
+
+/// Makes a core widget bindable to a data set column (`value`, `changed`;
+/// each backend gives `set` with `[extend.field]`).
+fn bindable(
+    mut ty: ComponentType,
+    value: crate::component_type::FieldValue,
+    changed: Option<&str>,
+) -> ComponentType {
+    ty.field = Some(crate::component_type::FieldSpec {
+        value,
+        changed: changed.map(str::to_owned),
+        set: String::new(),
+    });
+    crate::data::complete(&mut ty);
+    ty
+}
+
+/// The navigator: buttons moving and editing a data set's current record
+/// (replaced by core buttons when code is generated).
+fn data_navigator_type() -> ComponentType {
+    let buttons: Vec<String> = crate::data::NAVIGATOR_BUTTONS
+        .iter()
+        .map(|b| b.0.to_owned())
+        .collect();
+    widget(
+        data_navigator(),
+        false,
+        "Buttons to move through and edit a data set (first, prior, next, last, new, delete …)",
+    )
+    .with_category("Data")
+    .with_look("navigator")
+    .with_property(
+        PropertyDef::new(
+            crate::data::DATA_SET,
+            PropertyType::Reference(Some(crate::data::set_capability())),
+            Value::Reference(None),
+        )
+        .with_category("Data")
+        .with_description("The data set the buttons work on"),
+    )
+    .with_property(
+        PropertyDef::new(
+            crate::data::BUTTONS,
+            PropertyType::List(Box::new(PropertyType::Text)),
+            Value::List(Vec::new()),
+        )
+        .with_category("Data")
+        .with_description(format!(
+            "Buttons shown, in this order of the navigator (empty = all): {}",
+            buttons.join(", ")
+        )),
+    )
+    .with_property(
+        PropertyDef::new(
+            crate::data::CAPTIONS,
+            PropertyType::Enum(vec!["Symbols".into(), "Text".into()]),
+            Value::Enum("Symbols".into()),
+        )
+        .with_category("Appearance")
+        .with_description("Symbols (⏮ ◀ ▶ ⏭ …) or words (First, Prior …) on the buttons"),
+    )
+}
+
 /// The ways a picture fills its area (also `background_fit`): Cover fills
 /// and keeps proportions, Stretch fills and distorts, Contain shows the
 /// whole picture, Center keeps the original size.
@@ -289,8 +359,12 @@ pub fn types() -> Vec<ComponentType> {
             ),
         widget(container(), true, "Groups child widgets with a layout")
             .with_properties(background_image()),
-        widget(label(), false, "Static text").with_property(
-            PropertyDef::new("text", PropertyType::Text, "").with_category("Appearance"),
+        bindable(
+            widget(label(), false, "Static text").with_property(
+                PropertyDef::new("text", PropertyType::Text, "").with_category("Appearance"),
+            ),
+            crate::component_type::FieldValue::Text,
+            None,
         ),
         widget(button(), false, "Push button")
             .with_property(
@@ -298,29 +372,41 @@ pub fn types() -> Vec<ComponentType> {
                     .with_category("Appearance"),
             )
             .with_event(EventDef::new("on_click")),
-        widget(edit(), false, "Single-line text input")
-            .with_property(
-                PropertyDef::new("text", PropertyType::Text, "").with_category("Appearance"),
-            )
-            .with_property(
-                PropertyDef::new("placeholder", PropertyType::Text, "").with_category("Appearance"),
-            )
-            .with_property(
-                PropertyDef::new("read_only", PropertyType::Bool, false).with_category("Behavior"),
-            )
-            .with_property(
-                PropertyDef::new("password", PropertyType::Bool, false).with_category("Behavior"),
-            )
-            .with_event(EventDef::new("on_change").with_param("text", "&str"))
-            .with_event(EventDef::new("on_submit").with_description("Enter pressed")),
-        widget(check_box(), false, "Check box with caption")
-            .with_property(
-                PropertyDef::new("caption", PropertyType::Text, "").with_category("Appearance"),
-            )
-            .with_property(
-                PropertyDef::new("checked", PropertyType::Bool, false).with_category("Behavior"),
-            )
-            .with_event(EventDef::new("on_toggle").with_param("checked", "bool")),
+        bindable(
+            widget(edit(), false, "Single-line text input")
+                .with_property(
+                    PropertyDef::new("text", PropertyType::Text, "").with_category("Appearance"),
+                )
+                .with_property(
+                    PropertyDef::new("placeholder", PropertyType::Text, "")
+                        .with_category("Appearance"),
+                )
+                .with_property(
+                    PropertyDef::new("read_only", PropertyType::Bool, false)
+                        .with_category("Behavior"),
+                )
+                .with_property(
+                    PropertyDef::new("password", PropertyType::Bool, false)
+                        .with_category("Behavior"),
+                )
+                .with_event(EventDef::new("on_change").with_param("text", "&str"))
+                .with_event(EventDef::new("on_submit").with_description("Enter pressed")),
+            crate::component_type::FieldValue::Text,
+            Some("on_change"),
+        ),
+        bindable(
+            widget(check_box(), false, "Check box with caption")
+                .with_property(
+                    PropertyDef::new("caption", PropertyType::Text, "").with_category("Appearance"),
+                )
+                .with_property(
+                    PropertyDef::new("checked", PropertyType::Bool, false)
+                        .with_category("Behavior"),
+                )
+                .with_event(EventDef::new("on_toggle").with_param("checked", "bool")),
+            crate::component_type::FieldValue::Bool,
+            Some("on_toggle"),
+        ),
         widget(
             image_box(),
             false,
@@ -337,6 +423,8 @@ pub fn types() -> Vec<ComponentType> {
         .with_cargo(image_crate())
         .with_event(EventDef::new("on_click")),
         image_scroll_box_type(),
+        crate::data::data_set_type(data_set()),
+        data_navigator_type(),
     ]
 }
 

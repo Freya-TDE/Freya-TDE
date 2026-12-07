@@ -246,6 +246,7 @@ fn form() -> Form {
         ))),
     )
     .unwrap();
+    data::add_set(&mut form);
     form.add_widget(
         &name("window"),
         Widget::from_component(edit::editable(data::bind_grid(Component::new(
@@ -254,6 +255,12 @@ fn form() -> Form {
         )))),
     )
     .unwrap();
+    data::add_fields(&mut form);
+    data::add_value_fields(
+        &mut form,
+        TypeRef::backend("slint", "TextEdit"),
+        TypeRef::backend("slint", "Slider"),
+    );
     form
 }
 
@@ -279,8 +286,9 @@ impl MainForm {
         self.window.set_bound_selected(1);
         say(&format!("bound_items={}", self.window.get_bound_items().row_count()));
         say(&format!("bound={:?}", self.bound_selected_value()));
-        self.window.set_grid_current(1);
-        say(&format!("grid_rows={} grid_columns={}", self.grid_rows.len(), self.window.get_grid_columns().row_count()));
+        // Der zweite Datensatz wird der aktuelle; das Grid wählt ihn mit.
+        self.fruit_set_goto(Some(1));
+        say(&format!("grid_rows={} grid_columns={}", self.fruit_set_rows.len(), self.window.get_grid_columns().row_count()));
         say(&format!("grid={:?} grid_value={:?}", self.grid_selected_row().map(|r| r.name.clone()), self.grid_selected_value()));
         let name = self.window.get_name_edit_text();
         self.window.set_greeting_text(format!("Hallo {name}").into());
@@ -369,7 +377,7 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
     let form_rs = FORM_RS
         .replace(
             "/*EDIT_CALLS*/",
-            &edit::calls("say", "self.window.set_grid_current(1);"),
+            &edit::calls_with("say", "self.window.get_fruit_name_text()", "(self.window.get_fruit_nav_prior_caption(), self.window.get_fruit_nav_next_caption())"),
         )
         .replace(
             "/*EDIT_HANDLERS*/",

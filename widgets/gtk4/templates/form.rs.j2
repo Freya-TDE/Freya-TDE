@@ -341,11 +341,13 @@ impl {{ form.struct }} {
         }
     {%- endfor %}
     {%- endfor %}
-    {%- for g in widgets if g.field and g.type == "backend:gtk4/DataGrid" and g.props.editable and g.props.data_source %}
-        // Bearbeitbares DataGrid `{{ g.name }}`: Zellen melden sich über die Aktionen
-        // `freya.edit`/`freya.cancel`, ein Zeilenwechsel speichert die bearbeitete Zeile.
+    {%- for g in widgets if g.field and g.type == "backend:gtk4/DataGrid" and g.props.data_source %}
+        // DataGrid `{{ g.name }}` am DataSet: ein Zeilenwechsel macht die Zeile zum aktuellen
+        // Datensatz (eine bearbeitete wird dabei gespeichert). Bearbeitbar: Zellen melden sich
+        // über die Aktionen `freya.edit`/`freya.cancel`.
         // Später ausgeführt, damit das Neuzeichnen nicht mitten im Signal der Zelle passiert.
         {
+            {%- if g.props.editable %}
             let group = gtk4::gio::SimpleActionGroup::new();
             let edit = gtk4::gio::SimpleAction::new(
                 "edit",
@@ -381,6 +383,7 @@ impl {{ form.struct }} {
             });
             group.add_action(&cancel);
             form.{{ g.name }}.insert_action_group("freya", Some(&group));
+            {%- endif %}
             let target = weak.clone();
             form.{{ g.name }}.connect_model_notify(move |grid| {
                 if let Some(model) = grid.model().and_downcast::<gtk4::SingleSelection>() {

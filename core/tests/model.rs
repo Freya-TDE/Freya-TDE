@@ -445,9 +445,15 @@ fn editing_operations() {
 #[test]
 fn builtin_types_are_consistent() {
     let registry = TypeRegistry::with_builtins();
-    assert_eq!(registry.len(), 8);
+    assert_eq!(registry.len(), 10);
     for ty in registry.types() {
-        assert!(ty.kind.is_widget(), "{}", ty.type_ref);
+        // Alle Kern-Typen sind Widgets, bis auf das DataSet.
+        assert_eq!(
+            ty.kind.is_widget(),
+            ty.type_ref != builtin::data_set(),
+            "{}",
+            ty.type_ref
+        );
         for def in &ty.properties {
             if let Some(default) = &def.default {
                 assert!(

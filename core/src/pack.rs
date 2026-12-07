@@ -83,6 +83,11 @@
 //! selected = "…"                        # expression: Option<usize>
 //! select = "…"                          # optional: statements selecting `index: Option<usize>`
 //!
+//! [component.field]                     # optional, widgets: can show one column of a data set
+//! value = "text"                        # text, bool, int or float (the value the widget shows)
+//! changed = "on_change"                 # optional: event whose first parameter is the new value
+//! set = "…"                             # statements putting `value` into the widget
+//!
 //! [[extend]]                            # backend packs only: add properties to existing types
 //! type = "core/Button"
 //! [extend.properties.small]
@@ -90,6 +95,8 @@
 //! [extend.codegen]                      # … and/or say how the backend generates the type
 //! [extend.list]                         # … and/or how it fills a core list widget
 //!                                       #     (set-items, selected; like [component.list])
+//! [extend.field]                        # … and/or how it puts a data set value into a
+//! set = "…"                             #     bindable core widget (value/changed come from the type)
 //! type = "MyButton"
 //! init = "MyButton::new({{ rust.caption }})"
 //!
@@ -279,6 +286,21 @@ struct RawComponent {
     data: Option<RawData>,
     list: Option<RawList>,
     table: Option<RawTable>,
+    field: Option<RawField>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawField {
+    value: crate::component_type::FieldValue,
+    changed: Option<String>,
+    set: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawExtendField {
+    set: String,
 }
 
 #[derive(Deserialize)]
@@ -467,6 +489,8 @@ struct RawExtend {
     codegen: Option<RawCodegen>,
     /// Fills a core list widget (e.g. `core/ImageScrollBox`) from a data source.
     list: Option<RawList>,
+    /// Puts a data set value into a bindable core widget (e.g. `core/Edit`).
+    field: Option<RawExtendField>,
 }
 
 // --- Public model ----------------------------------------------------------------------
@@ -514,6 +538,8 @@ pub struct Extension {
     pub codegen: Option<CodegenSpec>,
     /// How the backend fills the (list) widget from a data source.
     pub list: Option<crate::component_type::ListSpec>,
+    /// How the backend puts a data set value into the widget (`set`).
+    pub field: Option<String>,
 }
 
 /// A loaded, validated pack.
@@ -1085,6 +1111,20 @@ impl Checker<'_> {
                 select: table.select.clone(),
             });
         }
+        if let Some(field) = &raw.field {
+            if !kind.is_widget() {
+                self.problem(
+                    &format!("{location}, field"),
+                    "only widgets can be bound to a data set",
+                );
+            }
+            self.check_templates(&format!("{location}, field"), &[("set", &field.set)]);
+            ty.field = Some(crate::component_type::FieldSpec {
+                value: field.value,
+                changed: field.changed.clone().filter(|c| !c.trim().is_empty()),
+                set: field.set.clone(),
+            });
+        }
         crate::data::complete(&mut ty);
         Some(ty)
     }
@@ -1649,11 +1689,16 @@ impl Pack {
                     selected: list.selected.clone(),
                 }
             });
+            let field = extend.field.as_ref().map(|field| {
+                checker.check_templates(&format!("{location}, field"), &[("set", &field.set)]);
+                field.set.clone()
+            });
             extensions.push(Extension {
                 type_ref,
                 properties,
                 codegen,
                 list,
+                field,
             });
         }
 
@@ -1752,6 +1797,9 @@ impl Pack {
             }
             if let Some(list) = &extension.list {
                 staged.extend_list(self.info.name.clone(), type_ref, list.clone())?;
+            }
+            if let Some(set) = &extension.field {
+                staged.extend_field(self.info.name.clone(), type_ref, set.clone())?;
             }
         }
         if let Some(backend) = &self.backend {

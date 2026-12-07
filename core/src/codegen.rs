@@ -953,10 +953,25 @@ fn element_data(
             property_expr(&value, resolve).map_or(JValue::from(()), JValue::from),
         );
     }
+    // Ein gebundenes Feld meldet Änderungen an den Kern (`freya_field_<name>`),
+    // der danach den Handler des Nutzers aufruft.
+    let field_event = registry
+        .field(&ty.type_ref, &form.backend)
+        .and_then(|spec| spec.changed)
+        .filter(|_| {
+            matches!(
+                component.get(crate::data::DATA_SET).map(|v| &v.value),
+                Some(Value::Reference(Some(_)))
+            )
+        });
     let events: BTreeMap<String, JValue> = registry
         .event_defs(&ty.type_ref, &form.backend)
         .into_iter()
         .map(|e| {
+            if field_event.as_deref() == Some(e.name.as_str()) {
+                let handler = dataset::field_handler(component.name.as_str());
+                return (e.name.clone(), JValue::from(handler));
+            }
             let handler = component.events.get(&e.name);
             (
                 e.name.clone(),
@@ -1328,12 +1343,23 @@ pub fn generate(
         out.push(d.severity, d.element, CodegenIssue::Project(d.issue));
     }
     check_form_names(forms, &mut out);
+    // Navigatoren werden zu Kern-Buttons (geprüft wurde das Original).
+    let original = forms;
+    let expanded = crate::data::expand_navigators(forms);
+    let forms = &expanded[..];
+    // Reihenfolge aus den aufgelösten Formularen: die Knöpfe der Navigatoren
+    // werden wie jedes andere Widget erzeugt.
+    let order = if expanded.as_slice() == original {
+        analysis.order.clone()
+    } else {
+        graph::analyze(forms, registry).order
+    };
 
     // Components in initialisation order.
     let env = environment();
     let mut generated: Vec<Generated> = Vec::new();
     let mut known: HashMap<ComponentPath, (String, ShareMode)> = HashMap::new();
-    for path in &analysis.order {
+    for path in &order {
         let Some(form) = forms.iter().find(|f| path.form.as_ref() == Some(&f.name)) else {
             continue;
         };
@@ -1344,8 +1370,9 @@ pub fn generate(
             continue;
         };
         let Some(spec) = registry.codegen(&ty.type_ref, &form.backend) else {
-            // Widgets without code are drawn by the backend's form template.
-            if !ty.kind.is_widget() {
+            // Widgets without code are drawn by the backend's form template;
+            // data sets are written by the core (see `dataset`).
+            if !ty.kind.is_widget() && ty.type_ref != crate::builtin::data_set() {
                 out.warning(
                     Some(path.clone()),
                     CodegenIssue::NoCodegen(ty.type_ref.clone()),
@@ -1380,7 +1407,7 @@ pub fn generate(
     } else {
         start(backend, &generated, &mut out)
     };
-    let bindings = data_bindings(
+    let mut bindings = data_bindings(
         forms,
         &generated,
         registry,
@@ -1389,6 +1416,17 @@ pub fn generate(
         &start,
         &mut out,
     );
+    for (form, sets) in dataset::data_sets(
+        original,
+        &generated,
+        registry,
+        &project.backend,
+        &env,
+        &start,
+        &mut out,
+    ) {
+        bindings.entry(form).or_default().extend(sets);
+    }
     let states = form_states(forms, &generated, &mut out);
     let mut cargo = analysis.cargo.clone();
     if let Some(backend) = backend {
@@ -2613,6 +2651,10 @@ fn handlers(
         };
         let component = element.component();
         for (event, handler) in &component.events {
+            // Vom Kern erzeugte Handler (Navigator-Knöpfe) brauchen keinen Rumpf.
+            if handler.as_str().starts_with("freya_") {
+                continue;
+            }
             let Some(def) = registry.event_def(&ty.type_ref, &form.backend, event) else {
                 continue;
             };
@@ -2785,6 +2827,9 @@ fn form_user_file(
 
 // --- Data binding ----------------------------------------------------------------------
 
+#[path = "codegen_dataset.rs"]
+mod dataset;
+
 /// A list or table widget filled from a data source (see [`crate::data`]).
 struct Binding {
     widget: String,
@@ -2806,30 +2851,8 @@ enum BindingKind {
         get_text: String,
         get_value: Option<String>,
     },
-    Table {
-        row_struct: String,
-        /// All columns of the source: name, type, rendered `get`.
-        columns: Vec<(String, String, String)>,
-        /// Shown columns: name, Rust type, header.
-        shown: Vec<(String, String, String)>,
-        /// Key column: name, type.
-        value: Option<(String, String)>,
-        /// Set when the table is `editable`.
-        edit: Option<Edit>,
-    },
-}
-
-/// Editing of a table widget (`editable`).
-struct Edit {
-    /// Rendered `update`/`insert`/`delete` of the source (automatic
-    /// writing), all or none.
-    writes: Option<Writes>,
-    /// Handlers of `on_post`, `on_delete`, `on_post_error`.
-    on_post: Option<String>,
-    on_delete: Option<String>,
-    on_post_error: Option<String>,
-    /// Rendered `select` of the widget (statements, `index: Option<usize>`).
-    select: Option<String>,
+    /// A data set (`core/DataSet`); `widget` is its name.
+    DataSet(Box<dataset::DataSetBinding>),
 }
 
 struct Writes {
@@ -2841,72 +2864,52 @@ struct Writes {
 }
 
 impl Binding {
-    /// What a loaded entry is: `(value, text)` or `(row, cells)`.
+    /// What a background load delivers.
     fn entry_type(&self) -> String {
         match &self.kind {
-            BindingKind::List { value_type, .. } => format!("({value_type}, String)"),
-            BindingKind::Table { row_struct, .. } => format!("({row_struct}, Vec<String>)"),
-        }
-    }
-
-    /// Field keeping the loaded values or rows, and its type.
-    fn store(&self) -> (String, String) {
-        match &self.kind {
-            BindingKind::List { value_type, .. } => (
-                format!("{}_values", self.widget),
-                format!("Vec<{value_type}>"),
-            ),
-            BindingKind::Table { row_struct, .. } => (
-                format!("{}_rows", self.widget),
-                format!("Vec<{row_struct}>"),
-            ),
+            BindingKind::List { value_type, .. } => format!("Vec<({value_type}, String)>"),
+            BindingKind::DataSet(ds) => format!("Vec<{}>", ds.row_struct),
         }
     }
 
     /// Fields in the form struct.
     fn fields(&self) -> String {
-        let (store, store_type) = self.store();
-        format!(
-            "/// Data source of `{w}`.\npub {w}_source: {source},\n\
-             /// What `{w}` shows (values of its entries / its rows).\npub {store}: {store_type},\n\
-             /// Rows of `{w}` loaded in the background.\npub {w}_pending: crate::app::Pending<Vec<{entry}>>,\n{edit}",
-            w = self.widget,
-            source = self.source_type,
-            entry = self.entry_type(),
-            edit = match (&self.kind, self.edit()) {
-                (BindingKind::Table { row_struct, .. }, Some(_)) => format!(
-                    "/// The row of `{w}` being edited (saved by `{w}_post`).\n\
-                     pub {w}_editing: Option<crate::app::Editing<{row_struct}>>,\n\
-                     /// Results of writing rows of `{w}` in the background.\n\
-                     pub {w}_saved: crate::app::Results<crate::app::Saved>,\n",
-                    w = self.widget
-                ),
-                _ => String::new(),
-            },
-        )
+        let w = &self.widget;
+        match &self.kind {
+            BindingKind::List { value_type, .. } => format!(
+                "/// Data source of `{w}`.\npub {w}_source: {source},\n\
+                 /// Values of the entries of `{w}`.\npub {w}_values: Vec<{value_type}>,\n\
+                 /// Entries of `{w}` loaded in the background.\npub {w}_pending: crate::app::Pending<{entry}>,\n",
+                source = self.source_type,
+                entry = self.entry_type(),
+            ),
+            BindingKind::DataSet(ds) => format!(
+                "/// Data source of the data set `{w}`.\npub {w}_source: {source},\n\
+                 /// Records of `{w}`.\npub {w}_rows: Vec<{row}>,\n\
+                 /// The current record of `{w}`.\npub {w}_index: Option<usize>,\n\
+                 /// The record of `{w}` being edited (saved by `{w}_post`).\n\
+                 pub {w}_editing: Option<crate::app::Editing<{row}>>,\n\
+                 /// Records of `{w}` loaded in the background.\npub {w}_pending: crate::app::Pending<{entry}>,\n\
+                 /// Results of writing records of `{w}` in the background.\n\
+                 pub {w}_saved: crate::app::Results<crate::app::Saved>,\n",
+                source = self.source_type,
+                row = ds.row_struct,
+                entry = self.entry_type(),
+            ),
+        }
     }
 
     /// The fields in `App::init`'s struct literal.
     fn init(&self, form: &str) -> String {
-        let mut init = format!(
-            "{w}_source: {form}__{w}__source, {store}: Vec::new(), {w}_pending: crate::app::Pending::default(),",
-            w = self.widget,
-            store = self.store().0,
-        );
-        if self.edit().is_some() {
-            let _ = write!(
-                init,
-                " {w}_editing: None, {w}_saved: crate::app::Results::default(),",
-                w = self.widget
-            );
-        }
-        init
-    }
-
-    fn edit(&self) -> Option<&Edit> {
+        let w = &self.widget;
         match &self.kind {
-            BindingKind::Table { edit, .. } => edit.as_ref(),
-            BindingKind::List { .. } => None,
+            BindingKind::List { .. } => format!(
+                "{w}_source: {form}__{w}__source, {w}_values: Vec::new(), {w}_pending: crate::app::Pending::default(),"
+            ),
+            BindingKind::DataSet(_) => format!(
+                "{w}_source: {form}__{w}__source, {w}_rows: Vec::new(), {w}_index: None, {w}_editing: None, \
+                 {w}_pending: crate::app::Pending::default(), {w}_saved: crate::app::Results::default(),"
+            ),
         }
     }
 }
@@ -2973,8 +2976,7 @@ fn data_bindings(
     out: &mut Diagnostics,
 ) -> HashMap<ComponentName, Vec<Binding>> {
     use crate::data::{
-        COLUMNS, DATA_SOURCE, DISPLAY_FIELD, EDITABLE, FIELDS, GENERATED_KEY, HEADERS, KEY, LOAD,
-        ON_DELETE, ON_POST, ON_POST_ERROR, TABLE, VALUE_FIELD, parse_columns, texts,
+        COLUMNS, DATA_SOURCE, DISPLAY_FIELD, LOAD, VALUE_FIELD, parse_columns, texts,
     };
     let mut all: HashMap<ComponentName, Vec<Binding>> = HashMap::new();
     for form in forms {
@@ -2985,11 +2987,11 @@ fn data_bindings(
             };
             // Kern-Listen (z. B. ImageScrollBox) füllt jedes Backend anders.
             let list = registry.list(&widget.component.type_ref, backend);
-            let (show_template, selected_template, is_table) = match (list, &ty.table) {
-                (Some(l), _) => (&l.set_items, &l.selected, false),
-                (None, Some(t)) => (&t.set_rows, &t.selected, true),
-                (None, None) => continue,
+            // Grids zeigen DataSets (siehe `dataset`), hier nur Nachschlagelisten.
+            let Some(l) = list else {
+                continue;
             };
+            let (show_template, selected_template) = (&l.set_items, &l.selected);
             let Some(Value::Reference(Some(target))) =
                 widget.component.get(DATA_SOURCE).map(|v| &v.value)
             else {
@@ -3099,8 +3101,13 @@ fn data_bindings(
                 form => form_data(form, generated),
                 props => props_data(form, widget, ty, registry),
             };
-            let show_part = if is_table { "set-rows" } else { "set-items" };
-            let show = render(env, show_part, show_template, &widget_context, &mut issues);
+            let show = render(
+                env,
+                "set-items",
+                show_template,
+                &widget_context,
+                &mut issues,
+            );
             let selected = render(
                 env,
                 "selected",
@@ -3109,145 +3116,7 @@ fn data_bindings(
                 &mut issues,
             );
 
-            let kind = if is_table {
-                // Gezeigte Spalten (leer = alle) und ihre Titel.
-                let fields = texts(widget.component.get(FIELDS).map(|v| &v.value));
-                let headers = texts(widget.component.get(HEADERS).map(|v| &v.value));
-                let shown_names: Vec<String> = if fields.is_empty() {
-                    columns.iter().map(|c| c.name.clone()).collect()
-                } else {
-                    fields.iter().map(|f| f.trim().to_owned()).collect()
-                };
-                if let Some(missing) = shown_names.iter().find(|n| column(n).is_none()) {
-                    fail(format!(
-                        "{target} has no column `{missing}` (columns: {})",
-                        names()
-                    ));
-                    continue;
-                }
-                let mut table_columns = Vec::new();
-                for c in &columns {
-                    if let Some(g) = get(c, "row", &mut issues) {
-                        table_columns.push((c.name.clone(), c.rust_type.clone(), g));
-                    }
-                }
-                let shown = shown_names
-                    .iter()
-                    .enumerate()
-                    .map(|(i, n)| {
-                        let rust_type = column(n).map(|c| c.rust_type.clone()).unwrap_or_default();
-                        let header = headers
-                            .get(i)
-                            .filter(|h| !h.trim().is_empty())
-                            .cloned()
-                            .unwrap_or_else(|| n.clone());
-                        (n.clone(), rust_type, header)
-                    })
-                    .collect();
-                let editable = matches!(
-                    widget.component.get(EDITABLE).map(|v| &v.value),
-                    Some(Value::Bool(true))
-                );
-                let edit = if editable {
-                    let handler = |event: &str| {
-                        widget
-                            .component
-                            .events
-                            .get(event)
-                            .map(|h| h.as_str().to_owned())
-                    };
-                    let source_text =
-                        |name: &str| match element.component().get(name).map(|v| &v.value) {
-                            Some(Value::Text(t)) => t.trim().to_owned(),
-                            _ => String::new(),
-                        };
-                    let table = source_text(TABLE);
-                    let keys: Vec<String> = source_text(KEY)
-                        .split(',')
-                        .map(|k| k.trim().to_owned())
-                        .filter(|k| !k.is_empty())
-                        .collect();
-                    let generated_key = !matches!(
-                        element.component().get(GENERATED_KEY).map(|v| &v.value),
-                        Some(Value::Bool(false))
-                    );
-                    let writes = match (&data.update, &data.insert, &data.delete) {
-                        (Some(update), Some(insert), Some(delete)) if !table.is_empty() => {
-                            if keys.is_empty() {
-                                fail(format!("{target} has `table` but no `key`"));
-                                continue;
-                            }
-                            if let Some(missing) = keys.iter().find(|k| column(k).is_none()) {
-                                fail(format!(
-                                    "{target}: key column `{missing}` is not in `columns` ({})",
-                                    names()
-                                ));
-                                continue;
-                            }
-                            let others: Vec<String> = columns
-                                .iter()
-                                .map(|c| c.name.clone())
-                                .filter(|n| !keys.contains(n))
-                                .collect();
-                            let all: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-                            let refs = refs_data(forms, source_form, element, registry);
-                            let write =
-                                |part: &str,
-                                 text: &str,
-                                 cols: &[String],
-                                 issues: &mut Vec<CodegenIssue>| {
-                                    render(
-                                        env,
-                                        part,
-                                        text,
-                                        &minijinja::context! {
-                                            source => "source", props => props.clone(), rust => rust.clone(),
-                                            refs => refs.clone(), table => table.as_str(), keys => keys.clone(),
-                                            columns => cols.to_vec(), row => "row", old => "old",
-                                        },
-                                        issues,
-                                    )
-                                };
-                            let inserted = if generated_key { &others } else { &all };
-                            match (
-                                write("update", update, &others, &mut issues),
-                                write("insert", insert, inserted, &mut issues),
-                                write("delete", delete, &others, &mut issues),
-                            ) {
-                                (Some(update), Some(insert), Some(delete)) => Some(Writes {
-                                    update,
-                                    insert,
-                                    delete,
-                                    generated_key,
-                                }),
-                                _ => None,
-                            }
-                        }
-                        _ => None,
-                    };
-                    let select = ty
-                        .table
-                        .as_ref()
-                        .and_then(|t| t.select.as_ref())
-                        .and_then(|t| render(env, "select", t, &widget_context, &mut issues));
-                    Some(Edit {
-                        writes,
-                        on_post: handler(ON_POST),
-                        on_delete: handler(ON_DELETE),
-                        on_post_error: handler(ON_POST_ERROR),
-                        select,
-                    })
-                } else {
-                    None
-                };
-                BindingKind::Table {
-                    row_struct: format!("{}Row", pascal_case(widget.component.name.as_str())),
-                    columns: table_columns,
-                    shown,
-                    value: value.map(|c| (c.name.clone(), c.rust_type.clone())),
-                    edit,
-                }
-            } else {
+            let kind = {
                 let display = text_prop(DISPLAY_FIELD);
                 let Some(display) = column(&display) else {
                     fail(if display.is_empty() {
@@ -3298,14 +3167,6 @@ fn data_bindings(
     all
 }
 
-/// Statements reporting `var` (a `String`) through `on_post_error`, or to stderr.
-fn report_error(w: &str, edit: &Edit, var: &str) -> String {
-    match &edit.on_post_error {
-        Some(handler) => format!("self.{handler}(&{var});\n"),
-        None => format!("eprintln!(\"{w}: {{{var}}}\");\n"),
-    }
-}
-
 /// An expression `Result<T, String>` reading `text` as a cell of type
 /// `rust_type`; `None` for types that cannot be edited (lists).
 fn parse_cell(name: &str, rust_type: &str) -> Option<String> {
@@ -3338,244 +3199,11 @@ fn parse_cell(name: &str, rust_type: &str) -> Option<String> {
     })
 }
 
-/// Editing methods of an editable table widget (see [`crate::data`]).
-fn edit_methods(
-    b: &Binding,
-    row_struct: &str,
-    shown: &[(String, String, String)],
-    edit: &Edit,
-) -> String {
-    let w = &b.widget;
-    let selected = &b.selected;
-    let show = &b.show;
-    let headers: Vec<String> = shown
-        .iter()
-        .map(|(_, _, h)| format!("{h:?}.to_string()"))
-        .collect();
-    let cells: Vec<String> = shown
-        .iter()
-        .map(|(name, rust_type, _)| cell_text(&format!("row.{name}"), rust_type))
-        .collect();
-    let select = |index: &str| match &edit.select {
-        Some(select) => format!("{{\nlet index: Option<usize> = {index};\n{select}\n}}\n"),
-        None => format!("let _ = {index};\n"),
-    };
-    let mut arms = String::new();
-    for (i, (name, rust_type, _)) in shown.iter().enumerate() {
-        match parse_cell(name, rust_type) {
-            Some(parse) => {
-                let _ = writeln!(
-                    arms,
-                    "{i} => ({parse}).map(|value| editing.row.{name} = value),"
-                );
-            }
-            None => {
-                let _ = writeln!(
-                    arms,
-                    "{i} => Err(\"{name}: this column cannot be edited\".to_string()),"
-                );
-            }
-        }
-    }
-    let report = report_error(w, edit, "error");
-    let on_post = match &edit.on_post {
-        Some(h) => format!(
-            "if !self.{h}(&editing.row, editing.inserted) {{\n\
-             self.{w}_editing = Some(editing);\n\
-             return false;\n\
-             }}\n"
-        ),
-        None => String::new(),
-    };
-    let on_delete = match &edit.on_delete {
-        Some(h) => format!("if !self.{h}(&old) {{\nreturn false;\n}}\n"),
-        None => String::new(),
-    };
-    let (post_write, delete_write) = match &edit.writes {
-        Some(writes) => (
-            format!(
-                "let source = self.{w}_source.clone();\n\
-                 let row = editing.row.clone();\n\
-                 if editing.inserted {{\n\
-                 crate::app::freya_spawn_write(self.{w}_saved.clone(), async move {{\n\
-                 let _ = {insert};\n\
-                 Ok(crate::app::Saved::Inserted)\n\
-                 }});\n\
-                 }} else if let Some(old) = self.{w}_rows.get(editing.index).cloned() {{\n\
-                 crate::app::freya_spawn_write(self.{w}_saved.clone(), async move {{\n\
-                 let _ = {update};\n\
-                 Ok(crate::app::Saved::Updated)\n\
-                 }});\n\
-                 }}\n",
-                insert = writes.insert,
-                update = writes.update,
-            ),
-            format!(
-                "let source = self.{w}_source.clone();\n\
-                 let old = old.clone();\n\
-                 crate::app::freya_spawn_write(self.{w}_saved.clone(), async move {{\n\
-                 let _ = {delete};\n\
-                 Ok(crate::app::Saved::Deleted)\n\
-                 }});\n",
-                delete = writes.delete,
-            ),
-        ),
-        None => (String::new(), String::new()),
-    };
-    format!(
-        "/// Shows the rows of `{w}` again (with the row being edited), keeping the selection.\n\
-         fn {w}_show(&mut self) {{\n\
-         let index: Option<usize> = {selected};\n\
-         let headers: Vec<String> = vec![{headers}];\n\
-         let rows: Vec<Vec<String>> = self.{w}_rows.iter().enumerate().map(|(i, row)| {{\n\
-         let row = match &self.{w}_editing {{\n\
-         Some(e) if e.index == i => &e.row,\n\
-         _ => row,\n\
-         }};\n\
-         vec![{cells}]\n\
-         }}).collect();\n\
-         {show}\n\
-         {select_kept}\
-         }}\n\
-         /// Changes cell `column` (counted among the shown columns) of row `index` of `{w}` to\n\
-         /// `text` and edits the row (a different row being edited is saved first).\n\
-         /// `Err`: the text does not fit the column (the row cannot be saved like this).\n\
-         pub fn {w}_edit_cell(&mut self, index: usize, column: usize, text: &str) -> Result<(), String> {{\n\
-         if self.{w}_editing.as_ref().is_some_and(|e| e.index != index) && !self.{w}_post() {{\n\
-         return Err(\"the row being edited could not be saved\".to_string());\n\
-         }}\n\
-         if self.{w}_editing.is_none() {{\n\
-         let Some(row) = self.{w}_rows.get(index).cloned() else {{\n\
-         return Err(format!(\"no row {{index}}\"));\n\
-         }};\n\
-         self.{w}_editing = Some(crate::app::Editing {{ index, row, inserted: false, invalid: None }});\n\
-         }}\n\
-         let Some(editing) = self.{w}_editing.as_mut() else {{\n\
-         return Ok(());\n\
-         }};\n\
-         let result: Result<(), String> = match column {{\n\
-         {arms}\
-         _ => Err(format!(\"no column {{column}}\")),\n\
-         }};\n\
-         editing.invalid = result.as_ref().err().cloned();\n\
-         result\n\
-         }}\n\
-         /// Saves the row of `{w}` being edited (`on_post` may refuse; with `table`/`key` it is\n\
-         /// also written in the background). `false`: the row stays in editing.\n\
-         pub fn {w}_post(&mut self) -> bool {{\n\
-         let Some(editing) = self.{w}_editing.take() else {{\n\
-         return true;\n\
-         }};\n\
-         if let Some(error) = editing.invalid.clone() {{\n\
-         self.{w}_editing = Some(editing);\n\
-         {report}\
-         return false;\n\
-         }}\n\
-         {on_post}\
-         {post_write}\
-         if let Some(slot) = self.{w}_rows.get_mut(editing.index) {{\n\
-         *slot = editing.row;\n\
-         }}\n\
-         self.{w}_show();\n\
-         true\n\
-         }}\n\
-         /// Discards the changes of the row of `{w}` being edited (a new row is removed).\n\
-         pub fn {w}_cancel(&mut self) {{\n\
-         if let Some(editing) = self.{w}_editing.take() {{\n\
-         if editing.inserted && editing.index < self.{w}_rows.len() {{\n\
-         self.{w}_rows.remove(editing.index);\n\
-         }}\n\
-         self.{w}_show();\n\
-         }}\n\
-         }}\n\
-         /// Adds an empty row at the end of `{w}` and edits it (saved like any edited row).\n\
-         pub fn {w}_insert(&mut self) -> bool {{\n\
-         if !self.{w}_post() {{\n\
-         return false;\n\
-         }}\n\
-         let row = {row_struct}::default();\n\
-         self.{w}_rows.push(row.clone());\n\
-         let index = self.{w}_rows.len() - 1;\n\
-         self.{w}_editing = Some(crate::app::Editing {{ index, row, inserted: true, invalid: None }});\n\
-         self.{w}_show();\n\
-         {select_new}\
-         true\n\
-         }}\n\
-         /// Deletes the selected row of `{w}` (`on_delete` may refuse; with `table`/`key` also in\n\
-         /// the database).\n\
-         pub fn {w}_delete(&mut self) -> bool {{\n\
-         let index: Option<usize> = {selected};\n\
-         let Some(index) = index.or(self.{w}_editing.as_ref().map(|e| e.index)) else {{\n\
-         return false;\n\
-         }};\n\
-         if self.{w}_editing.as_ref().is_some_and(|e| e.index == index && e.inserted) {{\n\
-         self.{w}_cancel();\n\
-         return true;\n\
-         }}\n\
-         let Some(old) = self.{w}_rows.get(index).cloned() else {{\n\
-         return false;\n\
-         }};\n\
-         let _ = &old;\n\
-         {on_delete}\
-         {delete_write}\
-         match self.{w}_editing.as_mut() {{\n\
-         Some(e) if e.index == index => self.{w}_editing = None,\n\
-         Some(e) if e.index > index => e.index -= 1,\n\
-         _ => {{}}\n\
-         }}\n\
-         self.{w}_rows.remove(index);\n\
-         self.{w}_show();\n\
-         true\n\
-         }}\n\
-         /// The backend calls this when the selection of `{w}` changes: leaving the row being\n\
-         /// edited saves it (if that is refused, the row is selected again).\n\
-         pub fn {w}_row_changed(&mut self, index: Option<usize>) {{\n\
-         let Some(back) = self.{w}_editing.as_ref().map(|e| e.index) else {{\n\
-         return;\n\
-         }};\n\
-         if index != Some(back) && !self.{w}_post() {{\n\
-         {select_back}\
-         }}\n\
-         }}\n",
-        headers = headers.join(", "),
-        cells = cells.join(", "),
-        select_kept = select("index"),
-        select_new = select("Some(index)"),
-        select_back = select("Some(back)"),
-    )
-}
-
 /// Loading and taking over the data of a form's list and table widgets
 /// (empty methods without bindings – the backends call them anyway).
 fn data_impl(form: &Form, bindings: &[Binding], runtime: &FormRuntime, live: bool) -> String {
     let mut code = String::new();
-    // Zeilen-Structs der Tabellen.
-    for b in bindings {
-        if let BindingKind::Table {
-            row_struct,
-            columns,
-            edit,
-            ..
-        } = &b.kind
-        {
-            let _ = write!(
-                code,
-                "/// A row of `{}` (all columns of its data source).\n\
-                 #[allow(dead_code)]\n#[derive(Debug, Clone{})]\npub struct {row_struct} {{\n",
-                b.widget,
-                if edit.is_some() { ", Default" } else { "" }
-            );
-            for (name, ty, _) in columns {
-                let _ = writeln!(code, "pub {name}: {ty},");
-            }
-            code.push_str("}\n");
-        }
-    }
-    let _ = write!(
-        code,
-        "#[allow(dead_code, unused_variables)]\nimpl {} {{\n",
-        pascal_case(form.name.as_str())
-    );
+    let mut methods = String::new();
     for b in bindings {
         let w = &b.widget;
         let selected = &b.selected;
@@ -3590,7 +3218,7 @@ fn data_impl(form: &Form, bindings: &[Binding], runtime: &FormRuntime, live: boo
                     .clone()
                     .unwrap_or_else(|| "text.clone()".to_owned());
                 let _ = write!(
-                    code,
+                    methods,
                     "/// Loads the entries of `{w}` from its data source in the background (Tokio);\n\
                      /// the form shows them when they arrive.\n\
                      pub fn {w}_reload(&self) {{\n\
@@ -3614,66 +3242,18 @@ fn data_impl(form: &Form, bindings: &[Binding], runtime: &FormRuntime, live: boo
                     fetch = b.fetch,
                 );
             }
-            BindingKind::Table {
-                row_struct,
-                columns,
-                shown,
-                value,
-                edit,
-            } => {
-                if let Some(edit) = edit {
-                    code.push_str(&edit_methods(b, row_struct, shown, edit));
-                }
-                let mut body = String::new();
-                for (name, ty, get) in columns {
-                    let _ = writeln!(body, "let col_{name}: {ty} = {get};");
-                }
-                let cells: Vec<String> = shown
-                    .iter()
-                    .map(|(name, rust_type, _)| cell_text(&format!("col_{name}"), rust_type))
-                    .collect();
-                let fields: Vec<String> = columns
-                    .iter()
-                    .map(|(name, _, _)| format!("{name}: col_{name}"))
-                    .collect();
-                let _ = write!(
-                    code,
-                    "/// Loads the rows of `{w}` from its data source in the background (Tokio);\n\
-                     /// the form shows them when they arrive.\n\
-                     pub fn {w}_reload(&self) {{\n\
-                     let source = self.{w}_source.clone();\n\
-                     crate::app::freya_spawn_load(self.{w}_pending.clone(), async move {{\n\
-                     let rows = {fetch};\n\
-                     let mut entries = Vec::new();\n\
-                     for row in &rows {{\n\
-                     {body}\
-                     let cells = vec![{cells}];\n\
-                     entries.push(({row_struct} {{ {fields} }}, cells));\n\
-                     }}\n\
-                     Ok(entries)\n\
-                     }});\n\
-                     }}\n\
-                     /// The selected row of `{w}`.\n\
-                     pub fn {w}_selected_row(&self) -> Option<&{row_struct}> {{\n\
-                     let index: Option<usize> = {selected};\n\
-                     index.and_then(|i| self.{w}_rows.get(i))\n\
-                     }}\n",
-                    fetch = b.fetch,
-                    cells = cells.join(", "),
-                    fields = fields.join(", "),
-                );
-                if let Some((name, ty)) = value {
-                    let _ = write!(
-                        code,
-                        "/// The value (`{name}`) of the selected row of `{w}`.\n\
-                         pub fn {w}_selected_value(&self) -> Option<{ty}> {{\n\
-                         self.{w}_selected_row().map(|row| row.{name}.clone())\n\
-                         }}\n"
-                    );
-                }
+            BindingKind::DataSet(ds) => {
+                let (structs, ds_methods) = dataset::methods(b, ds);
+                code.push_str(&structs);
+                methods.push_str(&ds_methods);
             }
         }
     }
+    let _ = write!(
+        code,
+        "#[allow(dead_code, unused_variables)]\nimpl {} {{\n{methods}",
+        pascal_case(form.name.as_str())
+    );
     for methods in &runtime.methods {
         code.push_str(methods);
         code.push('\n');
@@ -3691,77 +3271,32 @@ fn data_impl(form: &Form, bindings: &[Binding], runtime: &FormRuntime, live: boo
         code.push('\n');
     }
     code.push_str(
-        "}\n/// Takes loaded rows into the list and table widgets; `true` if something arrived.\n\
+        "}\n/// Takes loaded rows into the list widgets and data sets; `true` if something arrived.\n\
          pub fn freya_take_data(&mut self) -> bool {\n\
          #[allow(unused_mut)]\n\
          let mut changed = false;\n",
     );
     for b in bindings {
         let w = &b.widget;
-        let take = match &b.kind {
-            BindingKind::List { value_type, .. } => format!(
-                "let (values, items): (Vec<{value_type}>, Vec<String>) = entries.into_iter().unzip();\n\
-                 self.{w}_values = values;\n{}\n",
-                b.show
-            ),
-            BindingKind::Table {
-                row_struct,
-                shown,
-                edit,
-                ..
-            } => {
-                let headers: Vec<String> = shown
-                    .iter()
-                    .map(|(_, _, h)| format!("{h:?}.to_string()"))
-                    .collect();
-                format!(
-                    "let (records, rows): (Vec<{row_struct}>, Vec<Vec<String>>) = entries.into_iter().unzip();\n\
-                     self.{w}_rows = records;\n{}\
-                     let headers: Vec<String> = vec![{}];\n{}\n",
-                    if edit.is_some() {
-                        format!("self.{w}_editing = None;\n")
-                    } else {
-                        String::new()
-                    },
-                    headers.join(", "),
-                    b.show
-                )
+        match &b.kind {
+            BindingKind::List { value_type, .. } => {
+                let _ = write!(
+                    code,
+                    "if let Some(result) = self.{w}_pending.take() {{\n\
+                     changed = true;\n\
+                     match result {{\n\
+                     Ok(entries) => {{\n\
+                     let (values, items): (Vec<{value_type}>, Vec<String>) = entries.into_iter().unzip();\n\
+                     self.{w}_values = values;\n{show}\n\
+                     }}\n\
+                     Err(error) => eprintln!(\"{w}: {{error}}\"),\n\
+                     }}\n\
+                     }}\n",
+                    show = b.show
+                );
             }
-        };
-        if let Some(edit) = b.edit() {
-            let report = report_error(w, edit, "error");
-            let inserted = match &edit.writes {
-                Some(writes) if writes.generated_key => {
-                    format!("Ok(crate::app::Saved::Inserted) => self.{w}_reload(),\n")
-                }
-                _ => String::new(),
-            };
-            let _ = write!(
-                code,
-                "for result in self.{w}_saved.take_all() {{\n\
-                 changed = true;\n\
-                 match result {{\n\
-                 {inserted}\
-                 Ok(_) => {{}}\n\
-                 Err(error) => {{\n\
-                 let error = error.to_string();\n\
-                 {report}\
-                 self.{w}_reload();\n\
-                 }}\n\
-                 }}\n\
-                 }}\n"
-            );
+            BindingKind::DataSet(ds) => code.push_str(&dataset::take(b, ds)),
         }
-        let _ = write!(
-            code,
-            "if let Some(result) = self.{w}_pending.take() {{\n\
-             changed = true;\n\
-             match result {{\n\
-             Ok(entries) => {{\n{take}}}\n\
-             Err(error) => eprintln!(\"{w}: {{error}}\"),\n\
-             }}\n\
-             }}\n"
-        );
     }
     if live {
         code.push_str(

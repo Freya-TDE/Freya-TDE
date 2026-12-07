@@ -338,6 +338,14 @@ impl InspectorWindow {
         };
         let registry = session.document().registry();
         let mut rows = properties(form, &target.name, registry).unwrap_or_default();
+        // Spalten zur Auswahl (data_field, display_field …).
+        let choices =
+            tdr_designer::column_choices(session.document().forms(), form, &target.name, registry);
+        for row in &mut rows {
+            if let Some(columns) = choices.get(&row.name) {
+                row.choices = columns.clone();
+            }
+        }
         if session.form_name() == target.form.as_ref() {
             rows.extend(session.layout_rows(&target.name));
         }
@@ -624,6 +632,27 @@ impl InspectorWindow {
                     };
                     let target = text.parse::<ComponentPath>().ok();
                     command(ide, Value::Reference(target));
+                }));
+                combo.widget().clone()
+            }
+            PropertyType::Text if !row.choices.is_empty() => {
+                // Spalte wählen oder eintippen (z. B. `data_field`).
+                let combo = RnclComboBox::new(page);
+                combo.set_editable(true);
+                combo.set_items(&row.choices);
+                combo.set_current_text(&effective.as_ref().map(format).unwrap_or_default());
+                let f = combo.clone();
+                combo.on_text_changed(with(ide, move |ide, _: String| {
+                    if ide.is_refreshing() {
+                        return;
+                    }
+                    let (f, command) = (f.clone(), command.clone());
+                    let weak = Rc::downgrade(ide);
+                    *ide.inspector.pending.borrow_mut() = Some(Box::new(move || {
+                        let Some(ide) = weak.upgrade() else { return };
+                        command(&ide, Value::Text(f.current_text().trim().to_owned()));
+                    }));
+                    ide.inspector.timer.start(TYPING_PAUSE);
                 }));
                 combo.widget().clone()
             }

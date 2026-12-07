@@ -101,6 +101,15 @@ const BUILTIN: &[(&str, &[u8])] = &[
     ("sqlx", include_bytes!("../../assets/palette/sqlx.png")),
     ("switch", include_bytes!("../../assets/palette/switch.png")),
     ("table", include_bytes!("../../assets/palette/table.png")),
+    (
+        "dataset",
+        include_bytes!("../../assets/palette/dataset.png"),
+    ),
+    (
+        "datanavigator",
+        include_bytes!("../../assets/palette/datanavigator.png"),
+    ),
+    ("bound", include_bytes!("../../assets/palette/bound.png")),
     ("tabs", include_bytes!("../../assets/palette/tabs.png")),
     (
         "terminal",

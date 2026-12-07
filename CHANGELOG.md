@@ -11,16 +11,35 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
-### Fixed
-- rust-analyzer: files changed while it was still indexing got no diagnostics afterwards (seen on
-  Windows: syntax errors only showed after the next change); open files are handed over once more when
-  indexing is done.
+### Added
+- Data sets, bound fields and a navigator, like Delphi's `TDataSet`, `TDBEdit` and `TDBNavigator`:
+  - `core/DataSet` (palette "Data") loads the rows of a data source and keeps the current record and the
+    record being edited; events `on_move`, `on_post`, `on_delete`, `on_post_error`; methods
+    `<ds>_first/prior/next/last/goto`, `<ds>_current`, `<ds>_edit_field`, `<ds>_post`, `<ds>_cancel`,
+    `<ds>_insert`, `<ds>_delete`, `<ds>_reload`.
+  - Label, Edit and CheckBox and every backend's memo, switch and slider (GTK/egui also spin boxes) can be
+    bound to a column (`data_set`, `data_field`); typing goes into the record.
+  - `core/DataNavigator` with the buttons first, prior, next, last, new, delete, edit, save, cancel, reload
+    (each can be hidden, symbols or words).
+  - Designer: bound widgets carry a database badge and show their column (`[name]`); the object inspector
+    offers the columns for `data_field`, `display_field`, `value_field` and `fields`; the Structure window
+    shows `→ dataset.column`; the palette tooltip says which types can be bound.
+  - Pack format: `[component.field]` and `[extend.field]` (`value`, `changed`, `set`).
 
 ### Changed
+- DataGrids show a data set (`data_source` points at a `DataSet`, no longer at the query); the editing events
+  moved to the data set. Every bound grid reports row changes, not only editable ones.
 - About window and splash screen: darker, larger text below the name, version in bold.
 - Handbook chapter 2: DS-Launcher prerequisites in tabs per program and "Optional", new screenshots.
 - Release workflow: the Rust cache is warmed on `main` and restored by the release runs (build jobs take
   minutes instead of a quarter of an hour).
+
+### Fixed
+- The ws and http packs keep rustls' ring provider without a deprecation warning in generated code
+  (rustls 0.23.48).
+- rust-analyzer: files changed while it was still indexing got no diagnostics afterwards (seen on
+  Windows: syntax errors only showed after the next change); open files are handed over once more when
+  indexing is done.
 
 ## [0.4.0] – 2026-12-06
 

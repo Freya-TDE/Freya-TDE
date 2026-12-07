@@ -410,3 +410,72 @@ fn image_box_and_gallery_draw_pictures() {
     );
     assert_eq!(thumbs[0].2, thumbs[1].2, "eine Zeile");
 }
+
+#[test]
+fn bound_widgets_are_marked_and_the_navigator_is_a_row_of_buttons() {
+    let mut registry = TypeRegistry::with_builtins();
+    Pack::parse(BACKEND)
+        .unwrap()
+        .register(&mut registry)
+        .unwrap();
+    let mut form = Form::new(
+        name("main_form"),
+        "demo",
+        Widget::new(name("window"), builtin::form()),
+    );
+    form.add_component(Component::new(name("records"), builtin::data_set()))
+        .unwrap();
+    let set = Value::reference(name("records"));
+    form.add_widget(
+        &name("window"),
+        Widget::from_component(
+            Component::new(name("name_edit"), builtin::edit())
+                .with(data::DATA_SET, set.clone())
+                .with(data::DATA_FIELD, "name"),
+        ),
+    )
+    .unwrap();
+    form.add_widget(
+        &name("window"),
+        Widget::from_component(
+            Component::new(name("plain"), builtin::edit()).with("placeholder", "frei"),
+        ),
+    )
+    .unwrap();
+    form.add_widget(
+        &name("window"),
+        Widget::from_component(
+            Component::new(name("nav"), builtin::data_navigator())
+                .with(data::DATA_SET, set)
+                .with(data::BUTTONS, texts(&["prior", "next"])),
+        ),
+    )
+    .unwrap();
+    let theme = Theme::for_platform(&Platform::Linux);
+    let laid = layout(&form, &registry, &theme);
+    let primitives = render(&form, &laid, &registry, &theme);
+    // Gebunden: Spaltenname als Platzhalter und ein Abzeichen – nur am gebundenen Feld.
+    assert!(has_text(&primitives, "[name]"), "{primitives:#?}");
+    assert!(has_text(&primitives, "frei"));
+    let badges = primitives
+        .iter()
+        .filter(|p| matches!(p, Primitive::Icon { name, .. } if name == "bound"))
+        .count();
+    assert_eq!(badges, 1, "{primitives:#?}");
+    // Navigator: nur die gewählten Knöpfe, nebeneinander.
+    assert!(has_text(&primitives, "◀") && has_text(&primitives, "▶"));
+    assert!(!has_text(&primitives, "⏮"));
+    let nav = laid.rect(&name("nav")).unwrap();
+    let buttons: Vec<i32> = primitives
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Rect { rect, .. }
+                if rect.y == nav.y && rect.width == nav.height && rect.height == nav.height =>
+            {
+                Some(rect.x)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(buttons, [nav.x, nav.x + nav.height + 2], "{primitives:#?}");
+}

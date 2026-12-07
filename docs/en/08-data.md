@@ -2,8 +2,9 @@
 
 [Contents](README.md) · back: [7 Component packs](07-packs.md) · next: [9 Generated and own code](09-code.md)
 
-The models are Delphi's `TQuery`, `TDBLookupComboBox` and `TDBGrid`: a data source delivers rows, lists and
-grids show them – without writing the loading code yourself.
+The models are Delphi's `TQuery`, `TDataSet`, `TDBGrid`, `TDBEdit`, `TDBNavigator` and `TDBLookupComboBox`: a
+data source delivers rows, a data set keeps them with a current record, grids, fields and a navigator show
+and move it – without writing the loading or saving code yourself.
 
 ## Data sources
 
@@ -18,33 +19,63 @@ born: Option<chrono::NaiveDate>
 
 The columns can be entered by hand or fetched straight from the database in the object inspector ("Take from database").
 
-## Binding lists and grids
+## The data set
 
-Lists (DropDown, ListBox …) and the **DataGrid** get the properties `data_source`, `display_field` or
-`fields`/`headers`, `value_field` and `load` (Start or Manual). The generator writes:
+The **DataSet** (palette "Data", non-visual) is the link: it loads the rows of its data source (`source`,
+e.g. an SQLx `Query`, also from the data module `services`) and keeps the **current record** and the one
+being edited. Properties: `source`, `load` (Start or Manual) and `read_only`. Everything bound to a data set
+shows the same record: choose a row in the grid and the fields show it; move on with the navigator and the
+grid follows.
 
-- `<list>_reload()` – loads in the background on Tokio, the form shows the rows when they arrive,
-- `<list>_selected_value()` – the value of the selection, typed after `columns`,
-- for the DataGrid a row struct `<Widget>Row` and `<grid>_selected_row()`.
+The generator writes per data set a row struct `<DataSet>Row` with all columns and the methods
+`<ds>_reload()`, `<ds>_current()`, `<ds>_first()`/`_prior()`/`_next()`/`_last()`/`_goto(index)`,
+`<ds>_edit()`, `<ds>_edit_field(column, text)`, `<ds>_post()`, `<ds>_cancel()`, `<ds>_insert()` and
+`<ds>_delete()` – all callable from your own code, too.
 
-## Editing in the DataGrid
+For now the data set must be on the same form as the widgets showing it (the data source may be in a data
+module). Data sets in data modules and master/detail come later.
 
-With `editable`, cells can be changed, like a `TDataSet`:
+## Grids, fields and the navigator
 
-- Rows are saved **per row** – when moving to another row or with Enter; **Esc** discards.
-- New and deleted rows through `<grid>_insert()` and `<grid>_delete()` (for buttons of your own).
-- Input is read after the column type; "two" in an `i64` column is refused. For `Option<…>` an empty cell
-  is `None`.
-- Events: `on_post(row, inserted) -> bool` (with `false` the row stays in editing, e.g. for a validation),
-  `on_delete(row) -> bool`, `on_post_error(error)`.
+- **DataGrid:** `data_source` points at a data set; `fields`/`headers` choose and name the columns,
+  `value_field` the key column for `<grid>_selected_value()`. The selected row is the current record
+  (`<grid>_selected_row()`).
+- **Fields:** every bindable widget – Label, Edit, CheckBox and in every backend the memo, switch and slider
+  (GTK and egui also the spin box, Slint its SpinBox) – has
+  `data_set` and `data_field` in the object inspector's category "Data". For `data_field` the object
+  inspector offers the columns of the data source. A bound field shows the column of the current record;
+  what the user types goes into the record (your own handler of `on_change`/`on_toggle` is still called
+  afterwards). A CheckBox needs a `bool` column, number widgets a number column, text fits every column.
+- **DataNavigator** (palette "Data"): buttons as in Delphi – first, prior, next, last, new, delete, edit,
+  save, cancel, reload. `buttons` chooses the visible ones (empty = all), `captions` shows symbols
+  (⏮ ◀ ▶ ⏭ …) or words.
+
+How the designer shows what is bound: the palette tooltip says "can be bound to a data set", bound widgets
+carry a small database badge at the top right, a bound field without text of its own shows its column like
+`[name]`, and the Structure window adds `→ dataset.column`.
+
+**Lookup lists** (DropDown, ListBox, ImageScrollBox …) still bind directly to a data source: `data_source`,
+`display_field`, `value_field` and `load`; with `<list>_reload()` and `<list>_selected_value()`.
+
+## Editing and saving
+
+Editing works as with a `TDataSet` – in the grid (`editable`), in fields or from your own code:
+
+- Records are saved **one at a time** – when moving to another one, with Enter in the grid, with "Save" in
+  the navigator or `<ds>_post()`; **Esc** or "Cancel" discards.
+- Input is read after the column type; "two" in an `i64` column is refused. For `Option<…>` empty input is
+  `None`.
+- Events of the data set: `on_move(index)` (another record), `on_post(row, inserted) -> bool` (with `false`
+  the record stays in editing, e.g. for a validation), `on_delete(row) -> bool`, `on_post_error(error)`.
+- `read_only` blocks editing, new and delete.
 
 **Automatic write-back:** If the SQLx `Query` also gets `table` and `key` (key columns), Freya TDE generates
 `UPDATE`, `INSERT` and `DELETE` with bound parameters (`$1` for PostgreSQL, `?` for MySQL and SQLite) and
 writes in the background. With `generated_key` the `INSERT` leaves the key out (the database assigns it) and
-the grid is loaded again. Without `table` there are only the events and you write yourself. Tested against
+the rows are loaded again. Without `table` there are only the events and you write yourself. Tested against
 SQLite, PostgreSQL and MariaDB.
 
-How each backend presents editing is listed in [chapter 16](16-problems.md#limits-of-the-ui-backends).
+How each backend presents editing in the grid is listed in [chapter 16](16-problems.md#limits-of-the-ui-backends).
 
 ## The schema browser
 

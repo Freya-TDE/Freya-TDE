@@ -72,6 +72,7 @@ about = "Über Freya TDE"
 [main]
 pointer = "Zeiger"
 pointer_tip = "Auswählen statt platzieren (Esc)"
+palette_bindable = " · an ein DataSet bindbar (data_set, data_field)"
 place_hint = "Klicken Sie in den Designer, um {name} zu platzieren (Esc bricht ab)."
 
 [main.snippets]

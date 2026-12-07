@@ -188,13 +188,14 @@ impl {{ form.struct }} {
                 {%- endif %}{% endfor %}
                 }
             {%- endif %}
-            {%- if t == "backend:webview/DataGrid" and c.props.editable and c.props.data_source %}
-                // Editable: cells, Esc and row changes go to the data binding.
+            {%- if t == "backend:webview/DataGrid" and c.props.data_source %}
+                // On a data set: row changes; editable also cells and Esc.
                 match event {
                     "on_select" => {
                         let index = self.{{ c.name }}.value.selected;
                         self.{{ c.name }}_row_changed(index);
                     }
+                    {%- if c.props.editable %}
                     "edit_cell" => {
                         if let (Some(row), Some(column)) = (input.index, input.number) {
                             let text = input.text.clone().unwrap_or_default();
@@ -205,6 +206,7 @@ impl {{ form.struct }} {
                         }
                     }
                     "cancel" => self.{{ c.name }}_cancel(),
+                    {%- endif %}
                     _ => {}
                 }
             {%- endif %}

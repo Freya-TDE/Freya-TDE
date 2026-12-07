@@ -101,6 +101,11 @@ height = 96
 min-width = 96
 padding-x = 0
 
+[widgets."core/DataNavigator"]
+height = 28
+min-width = 0
+padding-x = 0
+
 [widgets."core/ImageScrollBox"]
 height = 128
 min-width = 240

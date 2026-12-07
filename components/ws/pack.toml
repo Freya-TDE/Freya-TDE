@@ -142,6 +142,9 @@ impl WsClient {
         let outgoing = self.outgoing.clone();
         tokio::runtime::Handle::current().spawn(async move {
             // TLS für wss:// mit ring (einmal je Programm).
+            // rustls 0.23.48 markiert ring als veraltet (keine Post-Quanten-Verfahren);
+            // Freya TDE bleibt bei ring (kein aws-lc, siehe CLAUDE.md), bis anders entschieden.
+            #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
             let stream = match tokio_tungstenite::connect_async(url.as_str()).await {
                 Ok((stream, _)) => stream,

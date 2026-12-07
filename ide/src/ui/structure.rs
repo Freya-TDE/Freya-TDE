@@ -14,12 +14,38 @@ fn widget_item(form: &Form, widget: &Widget) -> TreeItem {
     let name = &widget.component.name;
     let mut item = TreeItem::new(
         &format!("{}::{name}", form.name),
-        &format!("{name}: {}", widget.component.type_ref.name),
+        &format!(
+            "{name}: {}{}",
+            widget.component.type_ref.name,
+            binding(widget)
+        ),
     );
     for child in &widget.children {
         item = item.with_child(widget_item(form, child));
     }
     item
+}
+
+/// What a bound widget shows: ` → set.column` (field) or ` → set` (grid,
+/// navigator); empty if it is not bound.
+fn binding(widget: &Widget) -> String {
+    use tdr_core::Value;
+    use tdr_core::data::{DATA_FIELD, DATA_SET, DATA_SOURCE};
+    let reference = |property: &str| match widget.component.get(property).map(|v| &v.value) {
+        Some(Value::Reference(Some(r))) => Some(r.name.to_string()),
+        _ => None,
+    };
+    if let Some(set) = reference(DATA_SET) {
+        return match widget.component.get(DATA_FIELD).map(|v| &v.value) {
+            Some(Value::Text(column)) if !column.trim().is_empty() => {
+                format!("  → {set}.{}", column.trim())
+            }
+            _ => format!("  → {set}"),
+        };
+    }
+    reference(DATA_SOURCE)
+        .map(|source| format!("  → {source}"))
+        .unwrap_or_default()
 }
 
 fn tree(forms: &[Form]) -> Vec<TreeItem> {
