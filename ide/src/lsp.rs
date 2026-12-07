@@ -393,12 +393,33 @@ impl LspClient {
         );
     }
 
+    /// The text last sent for an open document.
+    pub fn document(&self, path: &Path) -> Option<String> {
+        let shared = self.shared.lock().expect("lock");
+        shared.documents.get(path).map(|(text, _)| text.clone())
+    }
+
     /// The file was saved (triggers `cargo check`).
     pub fn save(&self, path: &Path) {
         self.notify(
             "textDocument/didSave",
             json!({"textDocument": {"uri": path_to_uri(path)}}),
         );
+    }
+
+    /// Closes and opens a document again with `text`, so that the server
+    /// analyses it anew (after it has loaded the workspace).
+    pub fn reopen(&self, path: &Path, text: &str) {
+        let open = self
+            .shared
+            .lock()
+            .expect("lock")
+            .documents
+            .contains_key(path);
+        if open {
+            self.close(path);
+        }
+        self.open(path, text);
     }
 
     pub fn close(&self, path: &Path) {

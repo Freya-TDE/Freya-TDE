@@ -11,7 +11,13 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
+### Fixed
+- rust-analyzer: files changed while it was still indexing got no diagnostics afterwards (seen on
+  Windows: syntax errors only showed after the next change); open files are handed over once more when
+  indexing is done.
+
 ### Changed
+- About window and splash screen: darker, larger text below the name, version in bold.
 - Handbook chapter 2: DS-Launcher prerequisites in tabs per program and "Optional", new screenshots.
 - Release workflow: the Rust cache is warmed on `main` and restored by the release runs (build jobs take
   minutes instead of a quarter of an hour).

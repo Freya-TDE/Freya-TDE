@@ -48,7 +48,9 @@ pub fn set_program_icon() -> bool {
 const PAPER: Color = Color::rgb(0xff, 0xff, 0xff);
 const BORDER: Color = Color::rgb(0x99, 0x00, 0x00);
 const INK: Color = Color::rgb(0x20, 0x20, 0x20);
-const GRAY: Color = Color::rgb(0x6a, 0x6a, 0x6a);
+/// Text below the name: dark enough to read well on white (the earlier
+/// 0x6a gray at 12 px looked thin, especially on Windows).
+const GRAY: Color = Color::rgb(0x3a, 0x3a, 0x3a);
 
 /// Logo, name and `lines` centred on a white card of `width` × `height`.
 fn card(
@@ -114,8 +116,8 @@ impl Splash {
             190,
             &[
                 (PRODUCT, 24, true, INK),
-                (&tagline, 14, false, GRAY),
-                (&version, 12, false, GRAY),
+                (&tagline, 15, false, GRAY),
+                (&version, 13, true, GRAY),
             ],
         ));
         if let Some(screen) = Application::screen_rect() {
@@ -190,8 +192,9 @@ impl AboutWindow {
             .enumerate()
             .map(|(i, text)| match i {
                 0 => (text.as_str(), 22, true, INK),
-                1 => (text.as_str(), 14, false, GRAY),
-                _ => (text.as_str(), 12, false, GRAY),
+                1 => (text.as_str(), 15, false, GRAY),
+                2 => (text.as_str(), 13, true, GRAY),
+                _ => (text.as_str(), 13, false, GRAY),
             })
             .collect();
         let button_h = 32;

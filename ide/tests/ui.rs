@@ -712,13 +712,20 @@ fn main() {
         let text = ide.code_text(&file).unwrap();
         let broken = format!("{text}\nfn broken() {{\n    let _x = ;\n}}\n");
         let line = broken.lines().count() - 1;
+        let indexed_before = ide.lsp_indexed();
         assert!(ide.set_code_text(&file, &broken));
         assert!(
             pump_until(180, || ide
                 .code_marks(&file)
                 .iter()
                 .any(|m| m.line == line && m.kind == MarkKind::Error)),
-            "Fehlermarke in Zeile {line}; Marken: {:?}; Probleme: {:?}; rust-analyzer: {}",
+            "Fehlermarke in Zeile {line}; indiziert vor der Änderung: {indexed_before}, jetzt: {}; \
+             Editor mit Fehler: {:?}; rust-analyzer hat den Fehler: {:?}; Datei: {}; \
+             Marken: {:?}; Probleme: {:?}; rust-analyzer: {}",
+            ide.lsp_indexed(),
+            ide.code_text(&file).map(|t| t.contains("fn broken")),
+            ide.lsp_document(&file).map(|t| t.contains("fn broken")),
+            file.display(),
             ide.code_marks(&file)
                 .iter()
                 .map(|m| (m.line, m.kind))
