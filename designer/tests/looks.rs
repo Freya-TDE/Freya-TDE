@@ -464,7 +464,7 @@ fn bound_widgets_are_marked_and_the_navigator_is_a_row_of_buttons() {
     assert_eq!(badges, 1, "{primitives:#?}");
     // Navigator: nur die gewählten Knöpfe, nebeneinander.
     assert!(has_text(&primitives, "◀") && has_text(&primitives, "▶"));
-    assert!(!has_text(&primitives, "⏮"));
+    assert!(!has_text(&primitives, "|◀"));
     let nav = laid.rect(&name("nav")).unwrap();
     let buttons: Vec<i32> = primitives
         .iter()

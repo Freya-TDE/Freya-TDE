@@ -81,16 +81,20 @@ pub const BUTTONS: &str = "buttons";
 pub const CAPTIONS: &str = "captions";
 
 /// The buttons of a navigator: name, symbol, text, tooltip, data set method.
+/// The symbols come from character sets every system font has in plain
+/// (not emoji) form – Windows drew ⏮/⏭ as colored emoji, and U+FE0E (text
+/// presentation) made GTK show boxes on Windows and nothing on macOS; ◄/►
+/// differ in size on macOS. On Windows ◀/▶ and ↻ come out small (Segoe UI).
 pub const NAVIGATOR_BUTTONS: [(&str, &str, &str, &str, &str); 10] = [
-    ("first", "⏮", "First", "First record", "first"),
+    ("first", "|◀", "First", "First record", "first"),
     ("prior", "◀", "Prior", "Previous record", "prior"),
     ("next", "▶", "Next", "Next record", "next"),
-    ("last", "⏭", "Last", "Last record", "last"),
+    ("last", "▶|", "Last", "Last record", "last"),
     ("insert", "+", "New", "New record", "insert"),
     ("delete", "−", "Delete", "Delete the record", "delete"),
     ("edit", "✎", "Edit", "Edit the record", "edit"),
-    ("post", "✔", "Save", "Save the changes", "post"),
-    ("cancel", "✖", "Cancel", "Discard the changes", "cancel"),
+    ("post", "✓", "Save", "Save the changes", "post"),
+    ("cancel", "✕", "Cancel", "Discard the changes", "cancel"),
     ("refresh", "↻", "Reload", "Load the rows again", "reload"),
 ];
 
