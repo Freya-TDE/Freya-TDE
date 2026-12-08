@@ -300,7 +300,7 @@ impl Ide {
             main_project: RefCell::new(None),
             parked: RefCell::new(Vec::new()),
             pack_dirs,
-            desktop: RefCell::new(Desktop::load()),
+            desktop: RefCell::new(Desktop::load_on(main_screen())),
             arranging: arranging::State::new(),
             refreshing: Cell::new(false),
             main: MainWindow::build(),
@@ -1700,7 +1700,7 @@ impl Ide {
 
     /// Back to the standard arrangement.
     pub fn reset_desktop(&self) {
-        *self.desktop.borrow_mut() = Desktop::standard();
+        *self.desktop.borrow_mut() = Desktop::standard_on(main_screen());
         self.main.refit();
         self.restore_desktop();
     }
@@ -3097,4 +3097,10 @@ impl Ide {
             session.document().project().name
         )
     }
+}
+
+/// The main screen for the standard window places (under X11 the primary
+/// monitor, see `Application::screen_rect`).
+fn main_screen() -> Option<crate::desktop::Screen> {
+    Application::screen_rect().map(|r| (r.x, r.y, r.width, r.height))
 }
