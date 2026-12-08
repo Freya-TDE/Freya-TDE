@@ -11,6 +11,11 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
+### Fixed
+- Linux with several monitors: the standard window arrangement goes on the main (primary) monitor and is fitted
+  to it. It used fixed positions from the top left of the whole desktop – with a smaller monitor left of the
+  main one the windows ended up there or off screen.
+
 ## [0.5.0] – 2026-12-08
 
 ### Added

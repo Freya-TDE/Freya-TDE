@@ -65,6 +65,45 @@ pub struct Desktop {
     /// Tool windows docked as tabs into another one (`window → host`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub docked: BTreeMap<String, String>,
+    /// The main screen (x, y, width, height) the standard places go on; not
+    /// saved, set at start ([`Desktop::load_on`]).
+    #[serde(skip)]
+    pub screen: Option<Screen>,
+}
+
+/// A screen rectangle in desktop coordinates: x, y, width, height.
+pub type Screen = (i32, i32, i32, i32);
+
+/// Room for title bar and frame below a window's content.
+const FRAME: i32 = 40;
+
+/// `place` (relative to the top left of a screen) put on `screen`: shifted to
+/// its origin and moved in – or made smaller – where it would stick out. The
+/// standard places are laid out for a 1920×1080 main screen at (0, 0); under
+/// Linux with several monitors (0, 0) is the top left of the whole desktop,
+/// often a smaller monitor next to the main one – the windows went there and
+/// partly off screen (found 08.12.2026, KDE with three monitors).
+fn on_screen(place: Place, (sx, sy, sw, sh): Screen) -> Place {
+    let (Some(x), Some(y)) = (place.x, place.y) else {
+        return place;
+    };
+    let width = place.width.min(sw);
+    let (mut x, mut y) = (sx + x, sy + y);
+    if x + width > sx + sw {
+        x = (sx + sw - width).max(sx);
+    }
+    let mut height = place.height;
+    if y + height + FRAME > sy + sh {
+        y = y.min((sy + sh - height - FRAME).max(sy));
+        height = height.min(sy + sh - y - FRAME).max(120);
+    }
+    Place {
+        x: Some(x),
+        y: Some(y),
+        width,
+        height,
+        ..place
+    }
 }
 
 /// A standard place given by where the visible frame of the window sits.
@@ -177,7 +216,21 @@ impl Desktop {
                 window::PROJECT_MANAGER.to_owned(),
                 window::PROJECT.to_owned(),
             )]),
+            screen: None,
         }
+    }
+
+    /// The standard arrangement on `screen` (the main screen; `None` = as
+    /// laid out, from the desktop's top left).
+    pub fn standard_on(screen: Option<Screen>) -> Self {
+        let mut desktop = Self::standard();
+        if let Some(screen) = screen {
+            for place in desktop.windows.values_mut() {
+                *place = on_screen(*place, screen);
+            }
+        }
+        desktop.screen = screen;
+        desktop
     }
 
     /// Place of a window (standard place if none is stored). A stored place
@@ -185,7 +238,7 @@ impl Desktop {
     /// size only – takes the standard position; otherwise Windows put it
     /// anywhere, e.g. over the main window (debugger, found 05.12.2026).
     pub fn place(&self, name: &str) -> Place {
-        let standard = Self::standard()
+        let standard = Self::standard_on(self.screen)
             .windows
             .get(name)
             .copied()
@@ -209,8 +262,20 @@ impl Desktop {
         config_dir().map(|d| d.join("desktop.toml"))
     }
 
+    /// The saved arrangement, or the standard one on `screen` (the main
+    /// screen, see [`Desktop::standard_on`]).
+    pub fn load_on(screen: Option<Screen>) -> Self {
+        let mut desktop = Self::load_saved().unwrap_or_else(|| Self::standard_on(screen));
+        desktop.screen = screen;
+        desktop
+    }
+
     /// The saved arrangement, or the standard one.
     pub fn load() -> Self {
+        Self::load_saved().unwrap_or_else(Self::standard)
+    }
+
+    fn load_saved() -> Option<Self> {
         Self::path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| toml::from_str::<Self>(&text).ok())
@@ -227,7 +292,6 @@ impl Desktop {
                 }
                 desktop
             })
-            .unwrap_or_else(Self::standard)
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -245,6 +309,34 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_places_go_on_the_main_screen() {
+        // Hauptbildschirm rechts neben einem kleineren Monitor.
+        let screen = (1280, 0, 2560, 1440);
+        let desktop = Desktop::standard_on(Some(screen));
+        let plain = Desktop::standard();
+        for name in [window::MAIN, window::DESIGNER, window::INSPECTOR] {
+            let (a, b) = (plain.place(name), desktop.place(name));
+            assert_eq!(b.x, a.x.map(|x| x + 1280), "{name}");
+            assert_eq!((b.y, b.width, b.height), (a.y, a.width, a.height), "{name}");
+        }
+        // Gespeichert wird der Bildschirm nicht.
+        assert!(!toml::to_string(&desktop).unwrap().contains("screen"));
+
+        // Ein kleiner Hauptbildschirm: alles bleibt drauf.
+        let small = (0, 0, 1280, 720);
+        let desktop = Desktop::standard_on(Some(small));
+        for (name, place) in &desktop.windows {
+            let (x, y) = (place.x.unwrap(), place.y.unwrap());
+            assert!(x + place.width <= 1280, "{name}: {place:?}");
+            assert!(
+                y + place.height + FRAME <= 720 || place.height == 120,
+                "{name}: {place:?}"
+            );
+            assert!(y >= 0, "{name}: {place:?}");
+        }
+    }
 
     #[test]
     fn round_trip_and_defaults() {
