@@ -720,7 +720,11 @@ fn main() {
         .is_ok()
     {
         let file = ide.code_file().unwrap();
-        assert!(pump_until(120, || ide.lsp_ready()), "rust-analyzer startet");
+        assert!(
+            pump_until(120, || ide.lsp_ready()),
+            "rust-analyzer startet nicht; Ausgabe:\n{}",
+            ide.output().text(freya_tde::output::channel::RUST_ANALYZER)
+        );
         let text = ide.code_text(&file).unwrap();
         let broken = format!("{text}\nfn broken() {{\n    let _x = ;\n}}\n");
         let line = broken.lines().count() - 1;

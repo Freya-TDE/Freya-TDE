@@ -239,6 +239,9 @@ pub struct Ide {
     /// Counts started servers; events of an older one are dropped.
     lsp_generation: Cell<u64>,
     lsp_ready: Cell<bool>,
+    /// The last error line of rust-analyzer (shown if it ends before it is
+    /// ready, e.g. rustup without a default toolchain).
+    lsp_error: RefCell<Option<String>>,
     lsp_indexed: Cell<bool>,
     /// Delivers rust-analyzer events (with their generation) to the GUI thread.
     lsp_events: RefCell<Option<GuiSender<(u64, LspEvent)>>>,
@@ -355,6 +358,7 @@ impl Ide {
             lsp: RefCell::new(None),
             lsp_generation: Cell::new(0),
             lsp_ready: Cell::new(false),
+            lsp_error: RefCell::new(None),
             lsp_indexed: Cell::new(false),
             lsp_events: RefCell::new(None),
             completion_request: Cell::new(None),
@@ -2747,6 +2751,7 @@ impl Ide {
         };
         let generation = self.lsp_generation.get() + 1;
         self.lsp_generation.set(generation);
+        *self.lsp_error.borrow_mut() = None;
         match LspClient::start(&root, move |event| {
             sender.send((generation, event));
         }) {
@@ -3036,6 +3041,13 @@ impl Ide {
                 self.refresh_problems();
             }
             LspEvent::Log { message } => {
+                if message
+                    .trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("error")
+                {
+                    *self.lsp_error.borrow_mut() = Some(message.trim().to_owned());
+                }
                 self.output.line(channel::RUST_ANALYZER, &message);
             }
             LspEvent::Completion { request, items } => {
@@ -3117,8 +3129,15 @@ impl Ide {
                 self.lsp_problems.borrow_mut().clear();
                 self.refresh_problems();
                 *self.lsp.borrow_mut() = None;
-                self.lsp_ready.set(false);
-                self.main.set_status("rust-analyzer wurde beendet.");
+                let was_ready = self.lsp_ready.replace(false);
+                // Gleich beim Start beendet: den Grund zeigen (z. B. rustup ohne
+                // Standard-Toolchain), nicht nur „beendet“.
+                match self.lsp_error.borrow_mut().take().filter(|_| !was_ready) {
+                    Some(reason) => self
+                        .main
+                        .set_status(&tr!("status.lsp_failed", reason = reason)),
+                    None => self.main.set_status("rust-analyzer wurde beendet."),
+                }
             }
         }
     }

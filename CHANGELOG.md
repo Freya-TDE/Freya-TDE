@@ -54,6 +54,8 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   for approval). Handing a conversation over is now an explicit step.
 
 ### Fixed
+- When rust-analyzer ends right at its start, the status line names the reason (e.g. rustup without a default
+  toolchain) instead of only "rust-analyzer ended".
 - Windows: on a small main monitor the standard arrangement fitted windows to the screen without their invisible
   shadow, so the visible frame sat 12 px too low (and a test of it failed on Windows).
 

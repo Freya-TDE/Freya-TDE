@@ -825,6 +825,7 @@ up_to_date = "cargo update: everything is up to date."
 update_question = "cargo update would change:\n\n{changes}\n\nUpdate Cargo.lock now?"
 
 [status]
+lsp_failed = "rust-analyzer does not start: {reason}"
 open_project_file = "This is the open project file."
 push_tags = "Push tags"
 running = "{what} running …"
