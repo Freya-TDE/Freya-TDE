@@ -54,6 +54,11 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   for approval). Handing a conversation over is now an explicit step.
 
 ### Fixed
+- Debugger: an adapter that crashes right at its start is skipped, so gdb is used instead (Windows: LLVM's
+  lldb-dap without the Python runtime `python3.dll`). Windows with gdb: Rust values (`String`, `Vec` …) are shown
+  readably – Freya TDE loads Rust's pretty printers itself, Windows programs do not name them; paths go to gdb
+  with `/` (gdb read the `\` as escapes). gdb no longer asks about debuginfod at start (`DEBUGINFOD_URLS`), which
+  could hang a session. `FREYA_TDE_DEBUG_DAP=1` prints the messages to and from the debug adapter.
 - When rust-analyzer ends right at its start, the status line names the reason (e.g. rustup without a default
   toolchain) instead of only "rust-analyzer ended".
 - Windows: on a small main monitor the standard arrangement fitted windows to the screen without their invisible

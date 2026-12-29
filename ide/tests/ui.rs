@@ -98,6 +98,18 @@ fn main() {
     let home = std::env::temp_dir().join(format!("freya-ui-{}", std::process::id()));
     // SAFETY: am Programmanfang, vor weiteren Threads.
     unsafe {
+        // rustup und cargo suchen ihre Toolchains unter HOME: vorher festhalten,
+        // sonst findet z. B. rust-analyzer (rustup-Platzhalter) keine.
+        // (Windows nimmt USERPROFILE, das bleibt.)
+        #[cfg(not(windows))]
+        if let Some(old) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+            if std::env::var_os("RUSTUP_HOME").is_none() {
+                std::env::set_var("RUSTUP_HOME", old.join(".rustup"));
+            }
+            if std::env::var_os("CARGO_HOME").is_none() {
+                std::env::set_var("CARGO_HOME", old.join(".cargo"));
+            }
+        }
         std::env::set_var("HOME", &home);
         std::env::set_var("XDG_CONFIG_HOME", home.join("config"));
         // Windows liest die Konfiguration aus %APPDATA% – ohne das schrieb
@@ -887,8 +899,10 @@ fn main() {
         };
         assert!(
             pump_until(180, || stopped_at(3)),
-            "{:?}",
-            ide.debug_snapshot()
+            "{:?}\nBuild:\n{}\nProgramm:\n{}",
+            ide.debug_snapshot(),
+            ide.output().text(freya_tde::output::channel::BUILD),
+            ide.output().text(freya_tde::output::channel::PROGRAM)
         );
         assert!(pump_until(20, || ide.code_execution_line(&main_rs) == Some(3)));
         assert!(pump_until(20, || ide.debug_snapshot().is_some_and(|s| s

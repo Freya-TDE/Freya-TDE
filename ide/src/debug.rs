@@ -176,7 +176,9 @@ impl Adapter {
                             .find(|p| p.is_file())
                         });
                 }
-                found
+                // Ein lldb-dap, das gleich beim Start abstürzt (Windows: LLVM ohne
+                // python3.dll), zählt nicht – dann kommt gdb dran.
+                found.filter(|p| starts(p))
             }
             AdapterKind::Gdb => which("gdb").filter(|p| gdb_major(p).is_some_and(|v| v >= 14)),
         }
@@ -513,6 +515,10 @@ fn write_message(stdin: &mut impl Write, message: &Value) -> std::io::Result<()>
 }
 
 /// Reads one `Content-Length` framed message.
+/// Set to print the messages to and from the debug adapter on stderr
+/// (diagnosis).
+pub const DEBUG_ENV: &str = "FREYA_TDE_DEBUG_DAP";
+
 fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     let mut length = None;
     loop {
@@ -561,6 +567,9 @@ impl Shared {
             "command": command,
             "arguments": arguments,
         });
+        if std::env::var_os(DEBUG_ENV).is_some() {
+            eprintln!("dap -> {message}");
+        }
         if let Some(stdin) = self
             .stdin
             .lock()
@@ -1169,15 +1178,26 @@ impl DebugSession {
         command.no_console();
         if adapter.kind == AdapterKind::Gdb {
             command.args(["-q", "-i", "dap"]);
+            // gdb mit debuginfod fragt sonst beim Start, ob es Symbole aus dem Netz
+            // laden soll – im DAP-Modus antwortet niemand, die Sitzung hinge.
+            if std::env::var_os("DEBUGINFOD_URLS").is_none() {
+                command.env("DEBUGINFOD_URLS", "");
+            }
             // Rust-Darstellung wie rust-gdb: Skripte der Toolchain zulassen.
             if let Some(sysroot) = rust_sysroot(&config.cwd) {
                 let etc = sysroot.join("lib/rustlib/etc");
+                // gdb liest `\` in Befehlen als Escape: Pfade mit `/` übergeben.
+                let path = |p: &Path| p.display().to_string().replace('\\', "/");
                 command
                     .arg("-iex")
-                    .arg(format!("add-auto-load-safe-path {}", etc.display()));
-                command
-                    .arg("-iex")
-                    .arg(format!("directory {}", etc.display()));
+                    .arg(format!("add-auto-load-safe-path {}", path(&etc)));
+                command.arg("-iex").arg(format!("directory {}", path(&etc)));
+                // Windows-Programme tragen keinen Verweis auf die Skripte
+                // (.debug_gdb_scripts gibt es nur in ELF): selbst laden.
+                let loader = etc.join("gdb_load_rust_pretty_printers.py");
+                if cfg!(windows) && loader.is_file() {
+                    command.arg("-iex").arg(format!("source {}", path(&loader)));
+                }
             }
         }
         let mut child = command
@@ -1250,6 +1270,9 @@ impl DebugSession {
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 while let Some(message) = read_message(&mut reader) {
+                    if std::env::var_os(DEBUG_ENV).is_some() {
+                        eprintln!("dap <- {message}");
+                    }
                     shared.handle(&message);
                 }
                 let _ = shared
@@ -1518,6 +1541,52 @@ impl Drop for DebugSession {
     fn drop(&mut self) {
         if !self.is_ended() {
             let _ = self.execute(&DebugCommand::Stop);
+        }
+    }
+}
+
+/// Does the adapter `program` start at all? It is started once without a
+/// session: an adapter that ends with an error right away (e.g. lldb-dap of
+/// LLVM under Windows without the Python runtime) is not used. The answer is
+/// kept per program for the running Freya TDE.
+fn starts(program: &Path) -> bool {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static SEEN: OnceLock<Mutex<HashMap<PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Mutex::default);
+    if let Some(ok) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(program) {
+        return *ok;
+    }
+    let ok = probe(program, std::time::Duration::from_millis(500));
+    seen.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(program.to_path_buf(), ok);
+    ok
+}
+
+/// Starts `program` with an open stdin and waits up to `wait`: still
+/// running (waits for DAP messages) or ended cleanly = usable.
+fn probe(program: &Path, wait: std::time::Duration) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .no_console()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let end = std::time::Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() >= end => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return true;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)),
+            Err(_) => return false,
         }
     }
 }
