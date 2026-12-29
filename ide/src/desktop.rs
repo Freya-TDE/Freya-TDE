@@ -87,14 +87,17 @@ fn on_screen(place: Place, (sx, sy, sw, sh): Screen) -> Place {
     let (Some(x), Some(y)) = (place.x, place.y) else {
         return place;
     };
+    // Der unsichtbare Schatten darf über den Rand ragen (Windows), der
+    // sichtbare Rahmen nicht.
+    let (dx, dy) = SHADOW;
     let width = place.width.min(sw);
     let (mut x, mut y) = (sx + x, sy + y);
     if x + width > sx + sw {
-        x = (sx + sw - width).max(sx);
+        x = (sx + sw - width).max(sx - dx);
     }
     let mut height = place.height;
     if y + height + FRAME > sy + sh {
-        y = y.min((sy + sh - height - FRAME).max(sy));
+        y = y.min((sy + sh - height - FRAME).max(sy - dy));
         height = height.min(sy + sh - y - FRAME).max(120);
     }
     Place {
@@ -111,9 +114,12 @@ fn on_screen(place: Place, (sx, sy, sw, sh): Screen) -> Place {
 /// invisible shadow (14 px left, 12 px top) – without subtracting it the main
 /// window would not sit flush in the top left corner.
 fn visible_at(x: i32, y: i32, width: i32, height: i32) -> Place {
-    let (dx, dy) = if cfg!(windows) { (14, 12) } else { (0, 0) };
+    let (dx, dy) = SHADOW;
     Place::at(x - dx, y - dy, width, height)
 }
+
+/// The invisible shadow GTK draws around a window (left, top): Windows only.
+const SHADOW: (i32, i32) = if cfg!(windows) { (14, 12) } else { (0, 0) };
 
 /// The configuration directory of Freya TDE for this user. A folder of the
 /// old name (`freya-td`, before 02.11.2026) is taken over.
@@ -334,7 +340,8 @@ mod tests {
                 y + place.height + FRAME <= 720 || place.height == 120,
                 "{name}: {place:?}"
             );
-            assert!(y >= 0, "{name}: {place:?}");
+            // Nur der unsichtbare Schatten darf über den Rand ragen.
+            assert!(x >= -SHADOW.0 && y >= -SHADOW.1, "{name}: {place:?}");
         }
     }
 

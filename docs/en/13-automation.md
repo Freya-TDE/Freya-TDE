@@ -132,12 +132,13 @@ rejected one returns an error with the reason. If Freya TDE does not run for the
   Log in** runs `claude auth login` in a terminal, the login happens in the browser at the provider. The
   provider's terms apply.
 - **Agents over ACP** (provider "Agent (ACP)", Agent Client Protocol): the profile holds the command line, e.g.
-  `gemini --acp`, `claude-agent-acp` or `codex-acp`. Freya TDE starts the agent once per conversation, opens
+  `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` or `codex-acp`. Freya TDE starts the agent once per conversation, opens
   its session in the project folder with Freya TDE's MCP server and loads it again after a restart. Freya TDE
   offers no file system or terminal of its own, switches the session into the agent's "ask first" mode and
   answers permission requests itself: reading, searching and Freya TDE's tools are allowed, the agent's own
   editing, deleting, moving and shell are refused. Gemini CLI connects MCP servers only in folders it trusts –
-  trust the project folder in Gemini first.
+  trust the project folder in Gemini first. `FREYA_TDE_DEBUG_ACP=1` prints every message of the agent to stderr
+  (diagnosis).
 
 A test against a real provider runs with
 `FREYA_TDE_TEST_AI="ollama|http://localhost:11434|qwen3:8b" cargo test -p freya-tde --test ai_live`

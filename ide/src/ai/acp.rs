@@ -38,6 +38,9 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// past Freya TDE: rejected (Freya TDE's MCP tools do it with preview).
 pub const REJECTED_KINDS: &[&str] = &["edit", "delete", "move", "execute"];
 
+/// Set to print every message of the agent to stderr (diagnosis).
+pub const DEBUG_ENV: &str = "FREYA_TDE_DEBUG_ACP";
+
 /// Modes meaning "ask before changes", in order of preference.
 const ASK_MODES: &[&str] = &["default", "ask", "manual", "read-only"];
 
@@ -255,6 +258,10 @@ impl AcpConnection {
     }
 
     fn received(&self, line: &str) {
+        // Diagnose: alles vom Agenten auf stderr (FREYA_TDE_DEBUG_ACP=1).
+        if std::env::var_os(DEBUG_ENV).is_some() {
+            eprintln!("acp <- {}", line.trim());
+        }
         let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
             return;
         };
@@ -461,13 +468,37 @@ fn ask_mode(answer: &Value) -> Option<String> {
     (modes["currentModeId"].as_str() != Some(mode)).then(|| (*mode).to_owned())
 }
 
-/// Freya TDE's answer to `session/request_permission`: allowed unless the
-/// tool would edit, delete, move or run something itself.
+/// Is the tool call one of Freya TDE's own MCP tools? Agents name them
+/// differently: `mcp__freya__designer` (Claude), `freya: designer`, or the
+/// server in the input (`"ServerName": "freya"`, Antigravity).
+pub fn is_freya_tool(call: &Value) -> bool {
+    let names = [&call["name"], &call["title"]];
+    if names.iter().filter_map(|v| v.as_str()).any(|n| {
+        let n = n.trim().to_ascii_lowercase();
+        n.starts_with("mcp__freya__") || n.starts_with("freya:") || n.starts_with("freya/")
+    }) {
+        return true;
+    }
+    [&call["rawInput"], &call["args"]].iter().any(|input| {
+        input.as_object().is_some_and(|o| {
+            o.iter().any(|(k, v)| {
+                matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "servername" | "server_name" | "server" | "mcpserver"
+                ) && v.as_str() == Some("freya")
+            })
+        })
+    })
+}
+
+/// Freya TDE's answer to `session/request_permission`: Freya TDE's own MCP
+/// tools are always allowed (Freya TDE asks the developer there), other
+/// tools unless they would edit, delete, move or run something themselves.
 pub fn permission_answer(params: &Value) -> (Value, AcpEvent) {
     let call = &params["toolCall"];
     let kind = call["kind"].as_str().unwrap_or("other").to_owned();
     let title = call["title"].as_str().unwrap_or_default().to_owned();
-    let allowed = !REJECTED_KINDS.contains(&kind.as_str());
+    let allowed = is_freya_tool(call) || !REJECTED_KINDS.contains(&kind.as_str());
     let wanted: &[&str] = if allowed {
         &["allow_once", "allow_always"]
     } else {
@@ -569,6 +600,30 @@ mod tests {
             assert_eq!(answer["outcome"]["optionId"], "r1", "{kind}");
             assert!(matches!(event, AcpEvent::Permission { allowed: false, .. }));
         }
+        // Freyas eigene Werkzeuge gehen immer durch, egal welche Art.
+        let freya = |call: Value| {
+            permission_answer(&json!({"toolCall": call, "options": options})).0["outcome"]
+                ["optionId"]
+                .clone()
+        };
+        assert_eq!(
+            freya(json!({"kind": "execute", "title": "MCP Tool designer",
+                "rawInput": {"ServerName": "freya", "ToolName": "designer"}})),
+            "a1"
+        );
+        assert_eq!(
+            freya(json!({"kind": "edit", "name": "mcp__freya__write_file"})),
+            "a1"
+        );
+        assert_eq!(
+            freya(json!({"kind": "edit", "title": "freya: designer"})),
+            "a1"
+        );
+        assert_eq!(
+            freya(json!({"kind": "execute", "title": "MCP Tool x",
+                "rawInput": {"ServerName": "other"}})),
+            "r1"
+        );
         // Ohne passende Option: abbrechen.
         let none = permission_answer(&json!({"toolCall": {"kind": "edit"},
             "options": [{"optionId": "a", "kind": "allow_once"}]}));

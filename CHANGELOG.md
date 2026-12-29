@@ -36,18 +36,23 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   Log in" runs `claude auth login` in a terminal (browser login by the provider). Program from the profile,
   `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe` or npm's `claude.cmd`).
 - AI agents over the Agent Client Protocol (provider "Agent (ACP)", command line in the profile, e.g.
-  `gemini --acp`, `claude-agent-acp` or `codex-acp`): Freya TDE starts the agent once per conversation, opens
+  `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` or `codex-acp`): Freya TDE starts the agent once per conversation, opens
   its session in the project folder with Freya TDE's MCP server and streams its answers; the session is stored
   and loaded again (its replay is not shown twice). Freya TDE offers no file system or terminal of its own,
   switches the session into the agent's "ask first" mode and answers permission requests itself: reading,
-  searching and Freya TDE's tools are allowed, the agent's own editing, deleting, moving and shell tools are
-  refused – changes go through Freya TDE's previews. Gemini CLI connects MCP servers only in folders it trusts
-  (its folder trust): trust the project folder in Gemini first.
+  searching and Freya TDE's tools are allowed (recognised by name or server, whatever kind the agent gives
+  them), the agent's own editing, deleting, moving and shell tools are refused – changes go through Freya TDE's previews. Gemini CLI connects MCP servers only in folders it trusts
+  (its folder trust): trust the project folder in Gemini first. `FREYA_TDE_DEBUG_ACP=1` prints the agent's
+  messages to stderr.
 
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with
   the new AI; the other AIs keep working in the background (the drop-down marks AIs that are working or wait
   for approval). Handing a conversation over is now an explicit step.
+
+### Fixed
+- Windows: on a small main monitor the standard arrangement fitted windows to the screen without their invisible
+  shadow, so the visible frame sat 12 px too low (and a test of it failed on Windows).
 
 ## [0.5.1] – 2026-12-09
 

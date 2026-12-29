@@ -134,12 +134,13 @@ Läuft Freya TDE für den Ordner nicht, meldet der Helfer das klar.
   `claude auth status` ab; **Gespräch ▾ → Anmelden** startet `claude auth login` in einem Terminal, die Anmeldung
   läuft im Browser beim Anbieter. Für die Nutzung gelten die Bedingungen des Anbieters.
 - **Agenten über ACP** (Anbieter „Agent (ACP)“, Agent Client Protocol): im Profil steht die Befehlszeile, z. B.
-  `gemini --acp`, `claude-agent-acp` oder `codex-acp`. Freya TDE startet den Agenten einmal je Gespräch, öffnet
+  `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` oder `codex-acp`. Freya TDE startet den Agenten einmal je Gespräch, öffnet
   seine Sitzung im Projektordner mit Freyas MCP-Server und lädt sie nach einem Neustart wieder. Freya TDE bietet
   kein eigenes Dateisystem und Terminal an, schaltet die Sitzung in den Modus „erst fragen“ des Agenten und
   beantwortet Freigaben selbst: Lesen, Suchen und Freyas Werkzeuge sind erlaubt, eigenes Bearbeiten, Löschen,
   Verschieben und Shell lehnt es ab. Gemini CLI verbindet MCP-Server nur in Ordnern, denen es vertraut – den
-  Projektordner vorher in Gemini freigeben.
+  Projektordner vorher in Gemini freigeben. `FREYA_TDE_DEBUG_ACP=1` schreibt alle Nachrichten des Agenten auf
+  stderr (Diagnose).
 
 Ein Test gegen einen echten Anbieter läuft mit
 `FREYA_TDE_TEST_AI="ollama|http://localhost:11434|qwen3:8b" cargo test -p freya-tde --test ai_live`
