@@ -31,6 +31,7 @@
 //! println!("{models:?}\n{}", answer.text());
 //! ```
 
+pub mod acp;
 mod anthropic;
 pub mod cli;
 mod client;

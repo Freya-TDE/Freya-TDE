@@ -98,6 +98,16 @@ struct Chat {
     /// Context handed over from another AI, sent with the next message to
     /// a command line tool.
     handed_context: Option<String>,
+    /// The running ACP agent and its session (kept between messages).
+    acp: Arc<Mutex<Option<AcpLink>>>,
+}
+
+/// An ACP agent of a conversation: connection, session and the request
+/// its events belong to.
+struct AcpLink {
+    connection: Arc<ai::acp::AcpConnection>,
+    session: String,
+    generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// A change asked for over MCP that waits for the developer.
@@ -1118,6 +1128,9 @@ impl Ide {
             }
             Ok(())
         })?;
+        if self.ai_is_acp(&profile) {
+            return self.ai_acp_send(&profile, text);
+        }
         if self.ai_is_cli(&profile) {
             return self.ai_cli_send(&profile, text);
         }
@@ -1409,6 +1422,80 @@ impl Ide {
         }
     }
 
+    /// Is `profile` an ACP agent?
+    fn ai_is_acp(&self, profile: &str) -> bool {
+        self.settings
+            .borrow()
+            .ai
+            .profile(profile)
+            .is_some_and(|p| p.provider == crate::settings::AiProvider::Acp)
+    }
+
+    /// Sends a message to an ACP agent: starts it once (it stays for the
+    /// next messages), opens or loads its session in the project folder with
+    /// Freya TDE's MCP server and streams its answer.
+    fn ai_acp_send(&self, profile: &str, text: &str) -> Result<(), String> {
+        let Some(sender) = self.ai_results.borrow().clone() else {
+            return Err(tr!("ai.no_conversation"));
+        };
+        let dir = self
+            .ai_window
+            .state
+            .borrow()
+            .project_dir
+            .clone()
+            .ok_or_else(|| tr!("ai.cli_save_first"))?;
+        let Some(settings_profile) = self.settings.borrow().ai.profile(profile).cloned() else {
+            return Err(tr!("ai.no_profile"));
+        };
+        let (program, args) = settings_profile
+            .endpoint
+            .as_deref()
+            .and_then(ai::acp::parse_command)
+            .ok_or_else(|| tr!("ai.acp_no_command"))?;
+        let helper = std::env::current_exe().map_err(|e| e.to_string())?;
+        let servers = ai::acp::freya_mcp_server(
+            &helper,
+            self.mcp_server()
+                .map(|s| s.env_value(Some(profile)))
+                .as_deref(),
+        );
+        let (resume, prompt, generation, slot) = self.ai_chat(profile, |c| {
+            let saved = c
+                .saved
+                .get_or_insert_with(|| SavedConversation::new(profile));
+            if saved.title.is_empty() {
+                saved.title = history::title_of(text);
+            }
+            let prompt = match c.handed_context.take() {
+                Some(context) => format!("{context}\n\n{text}"),
+                None => text.to_owned(),
+            };
+            c.busy = true;
+            c.generation += 1;
+            c.streamed.clear();
+            (
+                saved.cli_session.clone(),
+                prompt,
+                c.generation,
+                c.acp.clone(),
+            )
+        });
+        self.ai_log(profile, &format!("Du: {text}"));
+        self.ai_window.input.set_text("");
+        self.ai_set_status(profile, &tr!("ai.cli_running", program = program.display()));
+        self.ai_window.refresh(self);
+        let profile = profile.to_owned();
+        std::thread::spawn(move || {
+            let result = run_acp(
+                &program, &args, &dir, servers, resume, &prompt, generation, &slot, &sender,
+                &profile,
+            );
+            sender.send(AiDone::CliEnd(profile, generation, result));
+        });
+        Ok(())
+    }
+
     /// Is `profile` an AI command line tool (Claude Code)?
     fn ai_is_cli(&self, profile: &str) -> bool {
         self.settings
@@ -1446,11 +1533,7 @@ impl Ide {
                 saved.title = history::title_of(text);
             }
             let prompt = match c.handed_context.take() {
-                Some(context) => format!(
-                    "{context}
-
-{text}"
-                ),
+                Some(context) => format!("{context}\n\n{text}"),
                 None => text.to_owned(),
             };
             c.busy = true;
@@ -1499,8 +1582,28 @@ impl Ide {
                 }
             }
             CliEvent::Text(text) => self.ai_log(profile, &format!("KI: {}", text.trim())),
+            CliEvent::Chunk(piece) => {
+                let first = self.ai_chat(profile, |c| {
+                    let first = c.streamed.trim().is_empty();
+                    c.streamed.push_str(&piece);
+                    if c.streamed.trim().is_empty() {
+                        return None;
+                    }
+                    Some(first.then(|| c.streamed.trim_start().to_owned()))
+                });
+                match first {
+                    None => {}
+                    Some(Some(text)) => self.ai_log(profile, &format!("KI: {text}")),
+                    Some(None) => self.ai_append(profile, &piece),
+                }
+            }
+            CliEvent::Refused(title) => {
+                self.ai_chat(profile, |c| c.streamed.clear());
+                self.ai_log(profile, &format!("  ✗ {title}: {}", tr!("ai.acp_refused")));
+            }
             // Freyas eigene Werkzeuge meldet der MCP-Server selbst.
             CliEvent::Tool { name, input } if !name.starts_with(ai::cli::FREYA_TOOLS) => {
+                self.ai_chat(profile, |c| c.streamed.clear());
                 self.ai_log(profile, &format!("  · {}", brief(&name, &input)));
             }
             CliEvent::Tool { .. } => {}
@@ -1510,6 +1613,7 @@ impl Ide {
                 input_tokens,
                 output_tokens,
             } => {
+                self.ai_chat(profile, |c| c.streamed.clear());
                 if is_error {
                     self.ai_log(profile, &format!("Fehler: {}", text.trim()));
                     self.ai_set_status(profile, "");
@@ -1534,15 +1638,21 @@ impl Ide {
         let Some(p) = self.settings.borrow().ai.profile(&profile).cloned() else {
             return;
         };
-        let command = ai::cli::login_command(&ai::cli::program(&p));
+        let command = if p.provider == crate::settings::AiProvider::Acp {
+            // Ein ACP-Agent meldet sich in seinem eigenen Programm an.
+            p.endpoint
+                .as_deref()
+                .and_then(ai::acp::parse_command)
+                .map(|(program, _)| ai::cli::login_command(&program).replace(" auth login", ""))
+                .unwrap_or_default()
+        } else {
+            ai::cli::login_command(&ai::cli::program(&p))
+        };
         self.new_terminal();
         if let Some(view) = self.panel.terminals.active()
             && let Some(terminal) = view.terminal().as_ref()
         {
-            terminal.write_text(&format!(
-                "{command}
-"
-            ));
+            terminal.write_text(&format!("{command}\r"));
         }
         self.ai_set_status(&profile, &tr!("ai.cli_login_started"));
     }
@@ -1919,6 +2029,11 @@ impl Ide {
             c.busy = false;
             let had = !c.decisions.is_empty() || !c.mcp_waiting.is_empty();
             c.decisions.clear();
+            if let Ok(link) = c.acp.lock()
+                && let Some(link) = link.as_ref()
+            {
+                link.connection.cancel(&link.session);
+            }
             if let Some(child) = c.cli_child.take()
                 && let Ok(mut child) = child.lock()
                 && let Some(child) = child.as_mut()
@@ -2161,14 +2276,83 @@ Die KI folgt ihren Anweisungen. Nur freigeben, wenn du ihnen vertraust:\n\n{}",
     }
 }
 
+/// One message to an ACP agent (worker thread): starts the agent if
+/// needed, opens or loads the session, sends the prompt; events go to the
+/// UI as [`AiDone::Cli`].
+#[allow(clippy::too_many_arguments)]
+fn run_acp(
+    program: &Path,
+    args: &[String],
+    dir: &Path,
+    servers: serde_json::Value,
+    resume: Option<String>,
+    prompt: &str,
+    generation: u64,
+    slot: &Mutex<Option<AcpLink>>,
+    sender: &ruf::GuiSender<AiDone>,
+    profile: &str,
+) -> Result<(), AiError> {
+    use ai::acp::AcpEvent;
+    use ai::cli::CliEvent;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let mut guard = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.as_ref().is_some_and(|l| !l.connection.alive()) {
+        *guard = None;
+    }
+    if guard.is_none() {
+        let connection = ai::acp::AcpConnection::start(program, args, dir)?;
+        let current = Arc::new(AtomicU64::new(generation));
+        let (events, who, turn) = (sender.clone(), profile.to_owned(), current.clone());
+        connection.set_events(move |event| {
+            let event = match event {
+                AcpEvent::Chunk(text) => CliEvent::Chunk(text),
+                AcpEvent::Tool { title, .. } => CliEvent::Tool {
+                    name: title,
+                    input: serde_json::Value::Null,
+                },
+                AcpEvent::Permission { allowed: true, .. } => return,
+                AcpEvent::Permission { title, .. } => CliEvent::Refused(title),
+            };
+            events.send(AiDone::Cli(who.clone(), turn.load(Ordering::SeqCst), event));
+        });
+        let session = connection.open_session(dir, servers, resume.as_deref())?;
+        sender.send(AiDone::Cli(
+            profile.to_owned(),
+            generation,
+            CliEvent::Session(session.clone()),
+        ));
+        *guard = Some(AcpLink {
+            connection,
+            session,
+            generation: current,
+        });
+    }
+    let link = guard.as_ref().expect("set above");
+    link.generation.store(generation, Ordering::SeqCst);
+    let (connection, session) = (link.connection.clone(), link.session.clone());
+    // Nicht gesperrt halten, solange der Agent arbeitet (Abbrechen braucht es).
+    drop(guard);
+    let (stop, input_tokens, output_tokens) = connection.prompt(&session, prompt)?;
+    sender.send(AiDone::Cli(
+        profile.to_owned(),
+        generation,
+        CliEvent::Result {
+            text: stop.clone(),
+            is_error: stop == "refusal",
+            input_tokens,
+            output_tokens,
+        },
+    ));
+    Ok(())
+}
+
 /// The context of another AI's conversation for the next message.
 fn handed_context(from: &str, transcript: &str) -> String {
     format!(
-        "Context: the developer worked with another AI ({from}) before; its conversation so far:
-
-{transcript}
-
-(End of the earlier conversation.)"
+        "Context: the developer worked with another AI ({from}) before; its conversation so far:\n\n\
+         {transcript}\n\n(End of the earlier conversation.)"
     )
 }
 

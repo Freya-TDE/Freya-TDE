@@ -125,6 +125,7 @@ done = "{tool}: done."
 failed = "{tool}: failed (Output)."
 
 [settings]
+acp_command = "Command of the agent, e.g. gemini --acp or claude-agent-acp"
 cli_program = "Program (empty = claude in the PATH); it logs in itself"
 context_tip = "How many tokens of context the model takes; long conversations are summarised before. Empty = the provider's usual size"
 context_placeholder = "Context: {tokens}"
@@ -185,6 +186,7 @@ models_error = "Fetching models: {detail} ({code})"
 name_rejected = "Name not taken: {detail}"
 
 [label]
+acp = "Agent (ACP: Gemini CLI, Codex, …)"
 claude_code = "Claude Code (command line)"
 system = "System"
 theme_light = "Light"
@@ -739,6 +741,8 @@ accept_all = "Accept All Proposals"
 skills = "Approve Project Skills …"
 
 [ai]
+acp_refused = "refused (changes only through Freya TDE's tools)"
+acp_no_command = "No command for the agent in the profile (File → Settings … → AI)."
 cli_running = "{program} is working …"
 cli_save_first = "Save the project first: the command line tool works in the project folder."
 cli_not_logged_in = "{program} is not logged in."

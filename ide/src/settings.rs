@@ -135,6 +135,10 @@ pub enum AiProvider {
     /// Freya TDE; it logs in itself (browser) and uses Freya TDE's tools
     /// over MCP.
     ClaudeCode,
+    /// Any agent speaking the Agent Client Protocol (Gemini CLI `gemini
+    /// --acp`, `claude-agent-acp`, `codex-acp`, OpenCode …); the profile's
+    /// "endpoint" is its command line.
+    Acp,
 }
 
 /// The wire protocol of a provider.
@@ -150,7 +154,7 @@ pub enum AiProtocol {
 }
 
 impl AiProvider {
-    pub const ALL: [AiProvider; 12] = [
+    pub const ALL: [AiProvider; 13] = [
         AiProvider::Anthropic,
         AiProvider::OpenAi,
         AiProvider::Google,
@@ -163,6 +167,7 @@ impl AiProvider {
         AiProvider::LmStudio,
         AiProvider::OpenAiCompatible,
         AiProvider::ClaudeCode,
+        AiProvider::Acp,
     ];
 
     pub fn label(self) -> String {
@@ -172,6 +177,7 @@ impl AiProvider {
             AiProvider::LmStudio => return format!("LM Studio ({})", local()),
             AiProvider::OpenAiCompatible => return crate::tr!("label.openai_compatible"),
             AiProvider::ClaudeCode => return crate::tr!("label.claude_code"),
+            AiProvider::Acp => return crate::tr!("label.acp"),
             _ => {}
         }
         match self {
@@ -186,7 +192,8 @@ impl AiProvider {
             AiProvider::Ollama
             | AiProvider::LmStudio
             | AiProvider::OpenAiCompatible
-            | AiProvider::ClaudeCode => unreachable!(),
+            | AiProvider::ClaudeCode
+            | AiProvider::Acp => unreachable!(),
         }
         .to_owned()
     }
@@ -204,7 +211,7 @@ impl AiProvider {
             AiProvider::OpenRouter => Some("https://openrouter.ai/api/v1"),
             AiProvider::Ollama => Some("http://localhost:11434"),
             AiProvider::LmStudio => Some("http://localhost:1234/v1"),
-            AiProvider::OpenAiCompatible | AiProvider::ClaudeCode => None,
+            AiProvider::OpenAiCompatible | AiProvider::ClaudeCode | AiProvider::Acp => None,
         }
     }
 
@@ -212,7 +219,7 @@ impl AiProvider {
     /// no HTTP, no key; it logs in itself. The profile's "endpoint" is the
     /// program (empty = `claude` in the `PATH`).
     pub fn is_cli(self) -> bool {
-        self == AiProvider::ClaudeCode
+        matches!(self, AiProvider::ClaudeCode | AiProvider::Acp)
     }
 
     /// The usual context size of the provider's models in tokens (a
@@ -230,6 +237,7 @@ impl AiProvider {
             AiProvider::DeepSeek => 64_000,
             AiProvider::Ollama | AiProvider::LmStudio => 8_192,
             AiProvider::OpenAiCompatible => 32_768,
+            AiProvider::Acp => 128_000,
         }
     }
 

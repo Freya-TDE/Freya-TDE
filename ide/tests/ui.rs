@@ -1993,6 +1993,112 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
         passed += 1;
     }
 
+    // ACP-Agent als Anbieter: ein Ersatz-Agent (Python) antwortet gestreamt,
+    // seine eigene Schreib-Anfrage lehnt Freya ab; nach einem Neustart wird
+    // die Sitzung geladen.
+    #[cfg(unix)]
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        use freya_tde::settings::{AiProfile, AiProvider, SettingsEdit};
+        let parent = home.join("acp");
+        std::fs::create_dir_all(&parent).unwrap();
+        let agent = parent.join("fake_agent.py");
+        let log = parent.join("agent.log");
+        std::fs::write(
+            &agent,
+            format!(
+                r#"import json, sys
+log = open({log:?}, "a")
+def send(m):
+    sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
+for line in sys.stdin:
+    m = json.loads(line); log.write(line); log.flush()
+    method, i = m.get("method"), m.get("id")
+    if method == "initialize":
+        send({{"jsonrpc": "2.0", "id": i, "result": {{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}}}}})
+    elif method == "session/new":
+        send({{"jsonrpc": "2.0", "id": i, "result": {{"sessionId": "acp-1"}}}})
+    elif method == "session/load":
+        send({{"jsonrpc": "2.0", "method": "session/update", "params": {{"sessionId": "acp-1", "update": {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": "REPLAY"}}}}}}}})
+        send({{"jsonrpc": "2.0", "id": i, "result": {{}}}})
+    elif method == "session/prompt":
+        text = m["params"]["prompt"][0]["text"]
+        up = lambda u: send({{"jsonrpc": "2.0", "method": "session/update", "params": {{"sessionId": "acp-1", "update": u}}}})
+        up({{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": "Ant"}}}})
+        up({{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": "wort: " + text}}}})
+        send({{"jsonrpc": "2.0", "id": 77, "method": "session/request_permission", "params": {{"sessionId": "acp-1", "toolCall": {{"toolCallId": "w", "title": "Write notes.txt", "kind": "edit"}}, "options": [{{"optionId": "y", "kind": "allow_once"}}, {{"optionId": "n", "kind": "reject_once"}}]}}}})
+        log.write(sys.stdin.readline()); log.flush()
+        send({{"jsonrpc": "2.0", "id": i, "result": {{"stopReason": "end_turn", "usage": {{"inputTokens": 5, "outputTokens": 6}}}}}})
+"#
+            ),
+        )
+        .unwrap();
+        let ide = freya_tde::Ide::start(None);
+        let mut edit = SettingsEdit::new(&ide.settings());
+        for old in ide.settings().ai.profiles.iter().map(|p| p.name.clone()) {
+            edit.remove(&old);
+        }
+        let mut p = AiProfile::new("Agent", AiProvider::Acp);
+        p.endpoint = Some(format!("python3 \"{}\"", agent.display()));
+        edit.settings.ai.profiles.push(p);
+        edit.settings.ai.show_on_new_project = false;
+        ide.update_settings(&edit).unwrap();
+        let created = ide
+            .create_project(&freya_tde::wizard::NewProject::program(
+                "acptest", &parent, "none",
+            ))
+            .unwrap();
+        ide.show_ai();
+        ide.ai_send("Hallo").unwrap();
+        assert!(
+            pump_until(20, || !ide.ai_busy()
+                && ide.ai_transcript().contains("Antwort")),
+            "{}",
+            ide.ai_transcript()
+        );
+        let transcript = ide.ai_transcript();
+        assert!(
+            transcript.contains("KI: Antwort: Hallo"),
+            "gestreamt in einer Zeile: {transcript}"
+        );
+        assert!(transcript.contains("✗ Write notes.txt"), "{transcript}");
+        let sent = std::fs::read_to_string(&log).unwrap();
+        assert!(sent.contains(r#""optionId":"n""#), "abgelehnt: {sent}");
+        assert!(
+            sent.contains(r#""name":"freya""#),
+            "Freyas MCP-Server: {sent}"
+        );
+        let dir = created.ptdr.parent().unwrap().to_path_buf();
+        let saved = freya_tde::ai::History::new(&dir)
+            .load("Agent")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.cli_session.as_deref(), Some("acp-1"));
+        drop(ide);
+        // Neu gestartet: dieselbe Sitzung wird geladen, die Wiederholung nicht gezeigt.
+        let again = freya_tde::Ide::start(None);
+        again.open_project(&created.ptdr);
+        again.show_ai();
+        again.ai_send("Weiter").unwrap();
+        assert!(
+            pump_until(20, || !again.ai_busy()
+                && again.ai_transcript().contains("Antwort: Weiter")),
+            "{}",
+            again.ai_transcript()
+        );
+        assert!(!again.ai_transcript().contains("REPLAY"));
+        assert!(
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .contains("session/load")
+        );
+        println!("test acp agent ... ok");
+        passed += 1;
+    }
+
     Application::process_events();
     let _ = std::fs::remove_dir_all(&home);
     println!("\ntest result: ok. {passed} passed");

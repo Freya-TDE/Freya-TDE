@@ -34,6 +34,14 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   and previews. Freya TDE stores no login data: it only asks whether `claude` is logged in; "Conversation ▾ →
   Log in" runs `claude auth login` in a terminal (browser login by the provider). Program from the profile,
   `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe` or npm's `claude.cmd`).
+- AI agents over the Agent Client Protocol (provider "Agent (ACP)", command line in the profile, e.g.
+  `gemini --acp`, `claude-agent-acp` or `codex-acp`): Freya TDE starts the agent once per conversation, opens
+  its session in the project folder with Freya TDE's MCP server and streams its answers; the session is stored
+  and loaded again (its replay is not shown twice). Freya TDE offers no file system or terminal of its own,
+  switches the session into the agent's "ask first" mode and answers permission requests itself: reading,
+  searching and Freya TDE's tools are allowed, the agent's own editing, deleting, moving and shell tools are
+  refused – changes go through Freya TDE's previews. Gemini CLI connects MCP servers only in folders it trusts
+  (its folder trust): trust the project folder in Gemini first.
 
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with

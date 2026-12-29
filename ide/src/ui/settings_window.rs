@@ -491,10 +491,10 @@ impl SettingsWindow {
                 || tr!("settings.address_required"),
                 |e| tr!("settings.address_empty", address = e),
             );
-        let endpoint = if p.as_ref().is_some_and(|p| p.provider.is_cli()) {
-            tr!("settings.cli_program")
-        } else {
-            endpoint
+        let endpoint = match p.as_ref().map(|p| p.provider) {
+            Some(AiProvider::Acp) => tr!("settings.acp_command"),
+            Some(provider) if provider.is_cli() => tr!("settings.cli_program"),
+            _ => endpoint,
         };
         self.endpoint.set_placeholder(&endpoint);
         let cli = p.as_ref().is_some_and(|p| p.provider.is_cli());
@@ -706,7 +706,7 @@ impl Ide {
         let request = w.models_request.get() + 1;
         w.models_request.set(request);
         // Claude Code nimmt Kurznamen (oder volle Modellnamen).
-        if p.provider.is_cli() {
+        if p.provider == AiProvider::ClaudeCode {
             let models = ["opus", "sonnet", "haiku"]
                 .map(|id| ModelInfo {
                     id: id.to_owned(),

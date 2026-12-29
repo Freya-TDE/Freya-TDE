@@ -171,6 +171,10 @@ pub enum CliEvent {
     Text(String),
     /// The tool calls one of its tools (Freya TDE's: `mcp__freya__…`).
     Tool { name: String, input: Value },
+    /// A piece of the answer's text (ACP agents stream).
+    Chunk(String),
+    /// Freya TDE refused one of the agent's own tools (edit, shell …).
+    Refused(String),
     /// Done: final text, tokens, error.
     Result {
         text: String,
