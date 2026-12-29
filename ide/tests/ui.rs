@@ -1387,6 +1387,19 @@ fn main() {
                 .widget()
                 .save_screenshot(dir.join("wizard-large.png"));
         }
+        // Firebird 5: Server und Embedded kommen unverändert aus den Seiten zurück.
+        for url in [
+            "firebird-embedded://data/werkstatt.fdb?user=SYSDBA",
+            "firebird://SYSDBA:masterkey@localhost:3050/werkstatt",
+        ] {
+            let mut firebird = request.clone();
+            firebird.starters = vec![Starter::Database {
+                driver: tdr_core::schema::Driver::Firebird,
+                url: url.into(),
+            }];
+            ide.set_wizard_request(&firebird);
+            assert_eq!(ide.wizard_request(), firebird, "{url}");
+        }
         // Bibliothek: die Seite „Oberfläche“ entfällt.
         let mut library = NewProject::library("werkzeug", &home);
         library.rust_version = request.rust_version.clone();

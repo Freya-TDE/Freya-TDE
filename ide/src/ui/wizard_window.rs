@@ -65,7 +65,7 @@ const PLATFORMS: [(Platform, &str); 6] = [
     (Platform::Web, "Web (WebAssembly)"),
 ];
 
-const DRIVERS: [(Driver, &str, &str); 3] = [
+const DRIVERS: [(Driver, &str, &str); 5] = [
     (
         Driver::Postgres,
         "PostgreSQL",
@@ -77,7 +77,27 @@ const DRIVERS: [(Driver, &str, &str); 3] = [
         "mysql://user@localhost/app",
     ),
     (Driver::Sqlite, "SQLite", "sqlite://app.db"),
+    (
+        Driver::Firebird,
+        "Firebird 5 – Server",
+        "firebird://SYSDBA:masterkey@localhost:3050/app",
+    ),
+    (
+        Driver::Firebird,
+        "Firebird 5 – Embedded",
+        "firebird-embedded://data/app.fdb?user=SYSDBA",
+    ),
 ];
+
+/// The entry of `DRIVERS` for a database starter (Firebird: server or
+/// embedded by its URL).
+fn driver_index(driver: Driver, url: &str) -> Option<usize> {
+    let embedded = url.trim().starts_with("firebird-embedded:");
+    DRIVERS.iter().position(|d| {
+        d.0 == driver
+            && (driver != Driver::Firebird || d.2.starts_with("firebird-embedded:") == embedded)
+    })
+}
 
 /// The developer's system (preselected target).
 fn this_platform() -> Platform {
@@ -507,7 +527,7 @@ impl WizardWindow {
             match starter {
                 Starter::Database { driver, url } => {
                     self.database.set_checked(true);
-                    if let Some(i) = DRIVERS.iter().position(|d| d.0 == *driver) {
+                    if let Some(i) = driver_index(*driver, url) {
                         self.driver.set_current_index(i as i32);
                     }
                     self.db_url.set_text(url);

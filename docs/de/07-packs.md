@@ -11,6 +11,7 @@ Symbol (Vorbild: TTimer, TQuery, DataModule). Jedes Pack ist ein Ordner `compone
 | `tokio` | `Runtime` | die async-Laufzeit; kommt bei Bedarf von selbst dazu |
 | `sqlx` | `Pool`, `Query` | PostgreSQL, MySQL/MariaDB, SQLite; `Query` ist Datenquelle und kann zurückschreiben |
 | `redis` | `Client`, `Read` | Redis/Valkey; `Read` ist Datenquelle (List, Set, SortedSet, Hash, Keys) |
+| `firebird` | `Connection`, `Query` | **nur Firebird 5 und neuer**, Server oder Embedded-Datei; `Query` ist Datenquelle und kann zurückschreiben ([Kapitel 8](08-daten.md#firebird-nur-version-5-und-neuer)) |
 | `axum` | `Router` | Webserver; lauscht beim Start (`on_start`, `on_error`), Abfragen lassen sich als Endpunkte anhängen |
 | `ws` | `Client`, `Endpoint` | WebSocket-Client (ws/wss) und Endpunkt am Axum-Router |
 | `http` | `Client`, `Request` | reqwest-Client; `Request` mit `on_response`, wahlweise Datenquelle (JSON) |

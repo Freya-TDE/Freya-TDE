@@ -18,7 +18,7 @@ Fensters steht in [`ide/README.md`](../../ide/README.md).
 | **Projekt** | Reiter Dateien (Projektordner als Baum) und Projekt-Manager (Haupt- und Unterprojekte) |
 | **Quellcodeverwaltung** | Git wie in VS Code (siehe [Kapitel 11](11-git.md)) |
 | **Debugger** | Variablen, Überwacht, Aufrufstapel, Threads, Haltepunkte |
-| **Datenbank** | Schema-Browser für SQLx-Pools und Redis |
+| **Datenbank** | Schema-Browser für SQLx-Pools, Firebird-Verbindungen und Redis |
 | **KI** | Gespräch mit der KI: oben die Auswahl der KI (Drop-down mit allen Profilen, jederzeit umschaltbar, je Projekt gemerkt; jede KI hat ihr eigenes, gespeichertes Gespräch), „Gespräch ▾“ und was sie darf; Verlauf, Vorschläge mit Vorschau (Übernehmen, Ablehnen, Alle übernehmen), Skills, Eingabe (Strg+Enter) – siehe [Kapitel 13](13-automatisierung.md) |
 
 ### So sehen die Fenster aus

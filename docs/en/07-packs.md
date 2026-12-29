@@ -11,6 +11,7 @@ a `pack.toml`. Details: [`components/README.md`](../../components/README.md).
 | `tokio` | `Runtime` | the async runtime; added automatically when needed |
 | `sqlx` | `Pool`, `Query` | PostgreSQL, MySQL/MariaDB, SQLite; `Query` is a data source and can write back |
 | `redis` | `Client`, `Read` | Redis/Valkey; `Read` is a data source (List, Set, SortedSet, Hash, Keys) |
+| `firebird` | `Connection`, `Query` | **Firebird 5 and newer only**, server or embedded file; `Query` is a data source and can write back ([chapter 8](08-data.md#firebird-version-5-and-newer-only)) |
 | `axum` | `Router` | web server; listens on start (`on_start`, `on_error`), queries can be attached as endpoints |
 | `ws` | `Client`, `Endpoint` | WebSocket client (ws/wss) and an endpoint on the Axum router |
 | `http` | `Client`, `Request` | reqwest client; `Request` with `on_response`, optionally a data source (JSON) |

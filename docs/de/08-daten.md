@@ -85,13 +85,40 @@ selbst. Getestet gegen SQLite, PostgreSQL und MariaDB.
 
 Wie jedes Backend die Bearbeitung im Grid darstellt, steht in [Kapitel 16](16-probleme.md#grenzen-der-ui-backends).
 
+## Firebird (nur Version 5 und neuer)
+
+Das Pack `firebird` unterstützt **ausschließlich Firebird 5 und neuer**; beim Verbinden prüft das Programm die
+Version und bricht bei älteren Servern mit `firebird_version_unsupported` ab. Eine `Connection` hat zwei Arten:
+
+- **Server:** ein Firebird-Server im Netz (`host`, `port`, `database` als Alias oder Pfad auf dem Server, `user`,
+  `password`). Der Client ist reines Rust – auf dem Rechner des Programms ist nichts zu installieren.
+- **Embedded:** die Datenbankdatei liegt beim Programm und wird im Programm selbst geöffnet, ohne Server
+  (`database`, relativ zum Programmordner; `create_if_missing` legt sie beim ersten Start an). Das ist die
+  Entsprechung einer lokalen Einzelplatz-Datenbank.
+
+Für Embedded braucht das Programm die Firebird-Laufzeit. Die lädt Freya TDE selbst: das offizielle Paket von
+Firebird für Ihr System (Version und Prüfsumme fest im Pack), einmal in den Cache, und nach jedem Bauen legt es
+den Embedded-Teil nach `target/<profil>/firebird/` neben das Programm – mit einer eigenen `firebird.conf`
+(`ServerMode = SuperClassic`, damit Programm und Schema-Browser dieselbe Datei gleichzeitig öffnen können) und den
+Lizenztexten (IPL, IDPL). Für ein Release legen Sie den Ordner mit aus; `freya-tde --firebird-runtime <programm>`
+erledigt das auch in eigenen Skripten. Unter Linux kommt `libtommath` aus Ihrem System dazu (es fehlt im
+offiziellen Paket), unter macOS brauchen Sie die Xcode-Kommandozeilenwerkzeuge; Windows: nur 64 Bit.
+
+Eine `Query` ist wie bei SQLx Datenquelle für Listen, DataGrid, DataSet und gebundene Felder und schreibt mit
+`table` und `key` zurück (Platzhalter `?`). Im eigenen Code nutzen Sie `self.<verbindung>.query(sql, params)` und
+`execute(sql, params)` (`async`, Parameter als `rsfbclient::IntoParam::into_param(wert)`) und lesen Spalten mit
+`crate::app::firebird_get::<T>(&row, "name")`. Getestet gegen Firebird 5.0.4 als Server und Embedded auf Linux,
+Windows und macOS.
+
 ## Der Schema-Browser
 
 ![Fenster „Datenbank“ mit einer SQLite-Datenbank](../images/database-de.png)
 
-**Fenster → Datenbank** (Strg+Umschalt+B) zeigt je SQLx-Pool die Tabellen, Sichten, Spalten (mit SQL- und
-Rust-Typ, Primärschlüssel), Funktionen und Prozeduren, je Redis-Client die Schlüssel. Im Objektinspektor gibt
-es „Verbindung testen“ (Pool, Query) und „columns aus Datenbank übernehmen“.
+**Fenster → Datenbank** (Strg+Umschalt+B) zeigt je SQLx-Pool und Firebird-Verbindung die Tabellen, Sichten,
+Spalten (mit SQL- und Rust-Typ, Primärschlüssel), Funktionen und Prozeduren, je Redis-Client die Schlüssel. Im
+Objektinspektor gibt es „Verbindung testen“ (Pool, Verbindung, Query) und „columns aus Datenbank übernehmen“.
+Firebird-Embedded-Dateien öffnet der Schema-Browser mit der Laufzeit aus dem Cache (relative Pfade ab
+`target/debug/`, wie das gebaute Programm sie sucht) und legt sie nie an.
 
 Dahinter steht der Helfer `freya-tde-db` ([`db/README.md`](../../db/README.md)): ein eigener Prozess, mit dem
 Freya TDE über JSON-Zeilen spricht. SQLite-Dateien öffnet er nur lesend und legt nie eine an; Passwörter in

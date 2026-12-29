@@ -949,6 +949,7 @@ edits_generated = "rust-analyzer würde eine generierte Datei ändern"
 nothing = "hier gibt es nichts zu vervollständigen"
 
 [wizard.msg]
+firebird_url = "Firebird-Adresse nicht lesbar: {url} (firebird://nutzer:passwort@host:port/datenbank oder firebird-embedded://datei.fdb?user=SYSDBA; nur Firebird 5 und neuer)"
 invalid_name = "„{name}“: Buchstaben, Ziffern, - und _, beginnend mit einem Buchstaben"
 library_ui = "Eine Bibliothek hat keine Oberfläche ({backend})."
 license = "Lizenzhinweis von {backend} bestätigen"

@@ -16,7 +16,8 @@ Dieses Kapitel führt einmal durch: neues Projekt, Formular gestalten, Ereignis 
 3. **Zielsysteme:** Linux, Windows, macOS, Android, iOS, Web – das eigene ist vorgewählt.
 4. **Oberfläche:** das UI-Toolkit (GTK 4 ist vorgewählt). Bringt ein Toolkit Lizenzbedingungen mit (Slint),
    steht der Hinweis hier und muss bestätigt werden.
-5. **Komponenten** für das Datenmodul `services`: Datenbank (SQLx mit Treiber und URL), Redis, Webserver
+5. **Komponenten** für das Datenmodul `services`: Datenbank (SQLx mit Treiber und URL oder Firebird 5 als
+   Server bzw. Embedded-Datei), Redis, Webserver
    (Axum, wahlweise mit WebSocket-Endpunkt), WebSocket-Client, HTTP-Client, Tokio-Laufzeit. Tokio kommt bei
    Bedarf von selbst dazu.
 6. **Git und Zusammenfassung:** Repository anlegen, ersten Commit machen; darunter alle Dateien, die

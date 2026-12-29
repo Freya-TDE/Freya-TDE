@@ -16,7 +16,8 @@ This chapter walks through once: new project, design a form, write an event, run
 3. **Target systems:** Linux, Windows, macOS, Android, iOS, Web – your own is preselected.
 4. **User interface:** the UI toolkit (GTK 4 is preselected). If a toolkit comes with license terms
    (Slint), the notice is shown here and has to be confirmed.
-5. **Components** for the data module `services`: database (SQLx with driver and URL), Redis, web server
+5. **Components** for the data module `services`: database (SQLx with driver and URL, or Firebird 5 as server
+   or embedded file), Redis, web server
    (Axum, optionally with a WebSocket endpoint), WebSocket client, HTTP client, Tokio runtime. Tokio is added
    automatically when needed.
 6. **Git and summary:** create a repository, make the first commit; below, all files that will be created

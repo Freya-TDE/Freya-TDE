@@ -10,7 +10,7 @@ findet sich schneller zurecht.
 │  ide/        die Entwicklungsumgebung (Programm freya-tde)                                       │
 │  core/       Komponentenmodell, Abhängigkeitsgraph, Pack-Format, Codegen (tdr-core)              │
 │  designer/   Designer-Logik ohne Oberfläche (tdr-designer)                                       │
-│  components/ Komponenten-Packs (Tokio, SQLx, Redis, Axum, WebSocket, HTTP)                       │
+│  components/ Komponenten-Packs (Tokio, SQLx, Firebird, Redis, Axum, WebSocket, HTTP)             │
 │  widgets/    UI-Backends für Zielprojekte (GTK 4, egui, iced, Slint, Flutter, WebView, freya)    │
 │  db/         Datenbank-Helfer freya-tde-db (eigener Prozess)                                     │
 │                                                                                                  │

@@ -262,3 +262,78 @@ fn web_starters() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// Firebird 5 as database: server or embedded file, the properties from the
+/// address; the generated program builds (`FREYA_TDE_CHECK_SQLX=1`).
+#[test]
+fn firebird_starter() {
+    let home = std::env::temp_dir().join(format!("freya-wizard-fb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let registry = registry();
+    for (name, url, mode) in [
+        (
+            "fbserver",
+            "firebird://SYSDBA:masterkey@db.local:3051/app",
+            "Server",
+        ),
+        (
+            "fblocal",
+            "firebird-embedded://data/app.fdb?user=SYSDBA",
+            "Embedded",
+        ),
+    ] {
+        let mut program = NewProject::program(name, &home, "none");
+        program.starters = vec![Starter::Database {
+            driver: Driver::Firebird,
+            url: url.into(),
+        }];
+        let preview = plan(&program, &registry);
+        assert!(preview.is_ok(), "{:#?}", preview.errors);
+        assert_eq!(preview.packs, ["tokio", "firebird"]);
+        assert!(
+            preview
+                .components
+                .contains(&"db: pack:firebird/Connection".to_owned()),
+            "{:?}",
+            preview.components
+        );
+        let created = create(&program, &registry).unwrap();
+        let services = std::fs::read_to_string(home.join(name).join("src/services.ftdr")).unwrap();
+        assert!(services.contains(&format!("\"{mode}\"")), "{services}");
+        if mode == "Server" {
+            assert!(
+                services.contains("db.local") && services.contains("3051"),
+                "{services}"
+            );
+        } else {
+            assert!(services.contains("data/app.fdb"), "{services}");
+            assert!(services.contains("create_if_missing"), "{services}");
+        }
+        let app = std::fs::read_to_string(home.join(name).join("src/app.gen.rs")).unwrap();
+        assert!(app.contains("FirebirdPool"));
+        if std::env::var_os("FREYA_TDE_CHECK_SQLX").is_some() {
+            let output = std::process::Command::new("cargo")
+                .arg("check")
+                .current_dir(created.ptdr.parent().unwrap())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+    // Eine unlesbare Adresse: stabiler Code.
+    let mut wrong = NewProject::program("fbwrong", &home, "none");
+    wrong.starters = vec![Starter::Database {
+        driver: Driver::Firebird,
+        url: "localhost:app".into(),
+    }];
+    assert_eq!(
+        codes_of(&plan(&wrong, &registry)),
+        [codes::FIREBIRD_URL_INVALID]
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}

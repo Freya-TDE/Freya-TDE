@@ -65,7 +65,9 @@ pub struct NewProject {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Starter {
-    /// SQLx pool `db` (PostgreSQL, MySQL, SQLite).
+    /// Database `db`: SQLx pool (PostgreSQL, MySQL, SQLite) or Firebird 5
+    /// connection (`Driver::Firebird`, `url` as `tdr_core::schema::firebird_url`:
+    /// a server or an embedded file).
     Database { driver: Driver, url: String },
     /// Redis client `cache`.
     Redis { url: String },
@@ -85,6 +87,10 @@ impl Starter {
     /// (pack, type, component name).
     fn component(&self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Starter::Database {
+                driver: Driver::Firebird,
+                ..
+            } => ("firebird", "Connection", "db"),
             Starter::Database { .. } => ("sqlx", "Pool", "db"),
             Starter::Redis { .. } => ("redis", "Client", "cache"),
             Starter::WebServer => ("axum", "Router", "api"),
@@ -97,6 +103,10 @@ impl Starter {
 
     fn properties(&self) -> Vec<(&'static str, Value)> {
         match self {
+            Starter::Database {
+                driver: Driver::Firebird,
+                url,
+            } => firebird_properties(url),
             Starter::Database { driver, url } => vec![
                 ("driver", Value::Enum(driver.name().to_owned())),
                 ("url", Value::Text(url.clone())),
@@ -116,6 +126,34 @@ impl Starter {
             }
             _ => Vec::new(),
         }
+    }
+}
+
+/// The properties of a Firebird `Connection` from its URL.
+fn firebird_properties(url: &str) -> Vec<(&'static str, Value)> {
+    use tdr_core::schema::FirebirdTarget;
+    match tdr_core::schema::parse_firebird_url(url.trim()) {
+        Some(FirebirdTarget::Server {
+            host,
+            port,
+            database,
+            user,
+            password,
+        }) => vec![
+            ("mode", Value::Enum("Server".into())),
+            ("host", Value::Text(host)),
+            ("port", Value::Int(i64::from(port))),
+            ("database", Value::Text(database)),
+            ("user", Value::Text(user)),
+            ("password", Value::Text(password)),
+        ],
+        Some(FirebirdTarget::Embedded { file, user }) => vec![
+            ("mode", Value::Enum("Embedded".into())),
+            ("database", Value::Text(file)),
+            ("user", Value::Text(user)),
+            ("create_if_missing", Value::Bool(true)),
+        ],
+        None => Vec::new(),
     }
 }
 
@@ -153,6 +191,9 @@ pub mod codes {
     pub const MISSING_PACK: &str = "missing_pack";
     /// A starter is missing its URL (WebSocket endpoint: a path with `/`).
     pub const NO_URL: &str = "no_url";
+    /// The Firebird address is neither `firebird://user:password@host:port/database`
+    /// nor `firebird-embedded://<file>?user=…`.
+    pub const FIREBIRD_URL_INVALID: &str = "firebird_url_invalid";
     /// The WebSocket endpoint is chosen without the web server.
     pub const NEEDS_WEB_SERVER: &str = "needs_web_server";
     /// Not a Rust version like `1.99` or `1.99.1`.
@@ -361,6 +402,16 @@ impl NewProject {
             }
             if url_missing {
                 errors.push(WizardIssue::new(codes::NO_URL, format!("{pack}/{ty}")));
+            } else if let Starter::Database {
+                driver: Driver::Firebird,
+                url,
+            } = starter
+                && tdr_core::schema::parse_firebird_url(url.trim()).is_none()
+            {
+                errors.push(WizardIssue::new(
+                    codes::FIREBIRD_URL_INVALID,
+                    tr!("wizard.msg.firebird_url", url = url.trim()),
+                ));
             }
         }
         if self.starters_with_runtime().contains(&Starter::Runtime)

@@ -18,7 +18,7 @@ arrangement is saved (`<config>/freya-tde/desktop.toml`) and restored on start; 
 | **Project** | tabs Files (project folder as a tree) and Project manager (main and subprojects) |
 | **Source control** | Git like in VS Code (see [chapter 11](11-git.md)) |
 | **Debugger** | variables, watches, call stack, threads, breakpoints |
-| **Database** | schema browser for SQLx pools and Redis |
+| **Database** | schema browser for SQLx pools, Firebird connections and Redis |
 | **KI** (AI) | conversation with the AI: at the top the choice of AI (drop-down with all profiles, switchable at any time, remembered per project; every AI has its own stored conversation), "Conversation ▾" and what it may do; history, proposals with preview (accept, reject, accept all), skills, input (Ctrl+Enter) – see [chapter 13](13-automation.md) |
 
 ### What the windows look like

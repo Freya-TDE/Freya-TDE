@@ -30,6 +30,8 @@ Free licenses only, no paid dependencies:
 | keyring | API keys in the keyring | MIT OR Apache-2.0 |
 | sqlx, tokio (helper `freya-tde-db`) | database access at design time | MIT OR Apache-2.0 / MIT |
 | redis-rs (helper) | Redis/Valkey | BSD-3-Clause |
+| rsfbclient, rsfbclient-native (helper) | Firebird at design time | MIT |
+| flate2, tar, zip | unpacking the Firebird runtime | MIT OR Apache-2.0 / MIT |
 
 External programs (not linked, only called): `git`, `gh`, `rust-analyzer`, `lldb-dap`/`gdb`, `rustfmt`,
 `cargo`, `flutter`.
@@ -41,3 +43,8 @@ External programs (not linked, only called): `git`, `gh`, `rust-analyzer`, `lldb
 | Pico CSS 2.1.1 | `widgets/webview/assets/` | MIT |
 | cargokit (from flutter_rust_bridge 2.13.0) | `widgets/flutter/cargokit/` | MIT |
 | flutter_rust_bridge 2.13 bindings | `widgets/flutter/bridge/` | MIT |
+
+Freya TDE does not ship the **Firebird runtime** (official packages from firebirdsql.org/GitHub): it is
+downloaded when needed and put next to your program, with its licences IPL (InterBase Public License)
+and IDPL (Initial Developer's Public License), both free, also for commercial programs. Generated code uses rsfbclient
+(MIT).

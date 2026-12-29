@@ -81,13 +81,40 @@ SQLite, PostgreSQL and MariaDB.
 
 How each backend presents editing in the grid is listed in [chapter 16](16-problems.md#limits-of-the-ui-backends).
 
+## Firebird (version 5 and newer only)
+
+The pack `firebird` supports **Firebird 5 and newer only**; on connecting the program checks the version and
+stops with `firebird_version_unsupported` for older servers. A `Connection` has two modes:
+
+- **Server:** a Firebird server in the network (`host`, `port`, `database` as alias or path on the server,
+  `user`, `password`). The client is pure Rust – nothing to install on the program's machine.
+- **Embedded:** the database file sits with the program and is opened in the program itself, without a server
+  (`database`, relative to the program's folder; `create_if_missing` creates it on the first start). This is the
+  counterpart of a local single-user database.
+
+Embedded needs the Firebird runtime. Freya TDE gets it itself: the official Firebird package for your system
+(version and checksum pinned in the pack), once into its cache, and after every build it puts the embedded part
+into `target/<profile>/firebird/` next to the program – with its own `firebird.conf` (`ServerMode = SuperClassic`,
+so the program and the schema browser can open the same file at once) and the licence texts (IPL, IDPL). Ship
+the folder with a release; `freya-tde --firebird-runtime <program>` does it in your own scripts too. On Linux
+`libtommath` comes from your system (the official package lacks it), on macOS you need the Xcode command line
+tools; Windows: 64 bit only.
+
+Like with SQLx, a `Query` is a data source for lists, data grids, data sets and bound fields and writes back
+with `table` and `key` (placeholders `?`). In your own code use `self.<connection>.query(sql, params)` and
+`execute(sql, params)` (`async`, parameters as `rsfbclient::IntoParam::into_param(value)`) and read columns with
+`crate::app::firebird_get::<T>(&row, "name")`. Tested against Firebird 5.0.4 as server and embedded on Linux,
+Windows and macOS.
+
 ## The schema browser
 
 ![Window "Database" with an SQLite database](../images/database-en.png)
 
-**Window → Database** (Ctrl+Shift+B) shows, per SQLx pool, the tables, views, columns
+**Window → Database** (Ctrl+Shift+B) shows, per SQLx pool and Firebird connection, the tables, views, columns
 (with SQL and Rust type, primary key), functions and procedures, and per Redis client the keys. The object
-inspector offers "Test connection" (for pool and query) and "Take from database" (fills `columns`).
+inspector offers "Test connection" (for pool, connection and query) and "Take from database" (fills `columns`).
+Embedded Firebird files are opened with the cached runtime (relative paths from `target/debug/`, where the built
+program looks for them) and never created.
 
 Behind it is the helper `freya-tde-db` ([`db/README.md`](../../db/README.md)): a separate process Freya TDE
 talks to in JSON lines. It opens SQLite files read-only and never creates one; passwords in URLs are masked

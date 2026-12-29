@@ -10,7 +10,7 @@ find your way around.
 │  ide/        the development environment (program freya-tde)                                     │
 │  core/       component model, dependency graph, pack format, code generation (tdr-core)          │
 │  designer/   designer logic without UI (tdr-designer)                                            │
-│  components/ component packs (Tokio, SQLx, Redis, Axum, WebSocket, HTTP)                         │
+│  components/ component packs (Tokio, SQLx, Firebird, Redis, Axum, WebSocket, HTTP)               │
 │  widgets/    UI backends for target projects (GTK 4, egui, iced, Slint, Flutter, WebView, freya) │
 │  db/         database helper freya-tde-db (separate process)                                     │
 │                                                                                                  │

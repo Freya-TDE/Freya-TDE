@@ -534,12 +534,12 @@ mod tests {
         // Falsches Token: keine Antwort, Verbindung zu.
         let mut wrong = TcpStream::connect(("127.0.0.1", port)).unwrap();
         writeln!(wrong, "{}", json!({"token": "falsch"})).unwrap();
-        writeln!(
+        // Der Server darf schon geschlossen haben (dann scheitert das Schreiben).
+        let _ = writeln!(
             wrong,
             "{}",
             json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})
-        )
-        .unwrap();
+        );
         let mut line = String::new();
         // Geschlossen (je nach System leer gelesen oder zurückgesetzt).
         let read = BufReader::new(wrong).read_line(&mut line);

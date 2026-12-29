@@ -42,10 +42,22 @@ Do not put own fields of the form into the generated struct; put them into the f
 
 ## Non-visual components and packs
 
-Packs (e.g. `sqlx`, `redis`, `axum`, `ws`, `http`, `tokio`) provide components for data modules.
+Packs (e.g. `sqlx`, `firebird`, `redis`, `axum`, `ws`, `http`, `tokio`) provide components for data modules.
 The generator builds the service container, derives the initialisation order from the
 references and adds the Cargo dependencies with their features. Components with `async` need a
 runtime (`tokio/Runtime`) in the project; otherwise `problems` reports the code for it.
+
+## Firebird
+
+`firebird/Connection` supports **Firebird 5 and newer only** (older servers fail with
+`firebird_version_unsupported`). `mode`: `Server` (`host`, `port`, `database`, `user`, `password`; pure
+Rust, nothing to install) or `Embedded` (`database` = file relative to the program folder,
+`create_if_missing`; Freya TDE puts the runtime into `target/<profile>/firebird` after building – do not
+copy it yourself). `firebird/Query` (`connection`, `sql` with `?`, `params`) is a data source like
+`sqlx/Query` and writes back with `table`/`key`. In code: `self.<connection>.query(sql, vec![...]).await?`
+and `execute(...)` with `rsfbclient::IntoParam::into_param(value)`; columns with
+`crate::app::firebird_get::<T>(&row, "name")`. Names without quotes are upper case in Firebird; the
+schema browser and `columns` use them lower case.
 
 ## Data binding
 
