@@ -333,6 +333,13 @@ pub fn project_path(root: &Path, rel: &str) -> Result<String, String> {
     {
         return Err(format!("{rel}: target/ and .git/ are off limits"));
     }
+    // Lokale Daten von Freya TDE (Gespräche, Token des MCP-Servers).
+    if parts.first().is_some_and(|p| p == super::history::DIR) {
+        return Err(format!(
+            "{rel}: {}/ holds Freya TDE's local data and is off limits",
+            super::history::DIR
+        ));
+    }
     let joined = parts.join("/");
     // Symbolische Verknüpfungen dürfen nicht aus dem Projekt führen.
     if let (Ok(full), Ok(base)) = (root.join(&joined).canonicalize(), root.canonicalize())
@@ -789,4 +796,29 @@ pub fn line_diff(path: &str, old: &str, new: &str) -> String {
         out.push_str(&format!(" {l}\n"));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_stay_in_the_project() {
+        let root = std::env::temp_dir();
+        assert_eq!(
+            project_path(&root, "./src\\main.rs").unwrap(),
+            "src/main.rs"
+        );
+        for off in [
+            "../x",
+            "/etc/passwd",
+            "target/debug/x",
+            ".git/config",
+            ".freya-tde/mcp.json",
+            ".freya-tde/ai/claude.json",
+            "",
+        ] {
+            assert!(project_path(&root, off).is_err(), "{off}");
+        }
+    }
 }

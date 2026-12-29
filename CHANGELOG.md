@@ -26,7 +26,8 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   (project, forms, code, problems, designer commands, files, code generation, cargo) with the same permissions,
   previews and undo – changes wait for approval in the AI window, marked with the client's name. Register it
   with `claude mcp add freya -- freya-tde --mcp`; the helper finds the running Freya TDE of the project
-  through `.freya-tde/mcp.json` (127.0.0.1 with a random token, owner only, never committed).
+  through `.freya-tde/mcp.json` (127.0.0.1 with a random token, owner only, never committed). The AI's tools
+  cannot read `.freya-tde/`.
 - Claude Code as an AI in the AI window (provider "Claude Code (command line)"): Freya TDE runs `claude` for every
   message in the project folder and shows its answers; its session is stored in the project and continued
   (`--resume`), so it keeps its context between sessions. Claude Code works with Freya TDE's tools over MCP;

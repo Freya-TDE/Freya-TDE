@@ -15,6 +15,7 @@ description: Structure of a Freya TDE project and where which code belongs (user
 | `src/<form>.rs` | user: handlers and own logic | `edit_file`/`write_file` |
 | `src/main.rs` or `src/lib.rs` | user, created once | `edit_file` |
 | `Cargo.toml` | user; the generator only adds | `edit_file` (do not remove what packs need) |
+| `.freya-tde/` | Freya TDE's local data (AI conversations, MCP endpoint), never committed | **never** read or change |
 
 `.gen.rs` files carry a checksum; foreign changes are reported and overwritten.
 

@@ -24,6 +24,7 @@ freya-tde --commands cmds.json          # Designer-Befehle (JSON) anwenden
 freya-tde --generate --show-code        # Code erzeugen und im Editor öffnen
 freya-tde --screenshots shots           # alle Fenster als PNG, dann beenden
 freya-tde --no-splash                   # ohne Startbildschirm
+freya-tde --mcp [--project ordner]      # MCP-Server für KI-Kommandozeilen (stdio)
 ```
 
 Designer-Befehle sind JSON, z. B.:
@@ -45,9 +46,10 @@ viele mehr – eine Übersicht steht in [`ide/README.md`](../../ide/README.md).
 ![Fenster „KI“](../images/ai-de.png)
 
 Der Kern ist eine Bibliothek ohne Oberfläche (`freya_tde::ai`); das Fenster **KI** (Fenster → KI,
-Strg+Umschalt+K) baut darauf auf. Oben wählt man die KI des Gesprächs aus allen Profilen (Drop-down); der
-Wechsel gilt ab der nächsten Anfrage, das Gespräch läuft mit der neuen KI weiter, und die Wahl wird für das
-Projekt gemerkt (wie „Für dieses Projekt“ in den Einstellungen). Daneben steht, was die KI darf. Anfragen
+Strg+Umschalt+K) baut darauf auf. Oben wählt man die KI aus allen Profilen (Drop-down); jede KI hat je
+Projekt ihr eigenes Gespräch, der Wechsel zeigt das Gespräch der gewählten KI, und die Wahl wird für das
+Projekt gemerkt (wie „Für dieses Projekt“ in den Einstellungen). Die anderen KIs arbeiten im Hintergrund
+weiter; die Drop-down zeigt „arbeitet …“ oder „wartet auf Freigabe“. Daneben steht, was die KI darf. Anfragen
 laufen im Hintergrund, `cargo` ebenso; Änderungen der KI gehen über dieselben Befehle wie der Designer
 (rückgängig machbar) und erscheinen sofort in offenen Code-Reitern.
 
@@ -81,6 +83,63 @@ laufen im Hintergrund, `cargo` ebenso; Änderungen der KI gehen über dieselben 
   unter „Probleme“ (Quelle KI, Codes `skill_pack_no_key`, `skill_pack_signature`, `skill_pack_hash`,
   `skill_pack_version`, `skill_pack_invalid`). Ein Paket-Skill ersetzt den eingebauten gleichen Namens und gilt
   wie dieser als geprüft.
+
+### Gespräche bleiben erhalten
+
+Jedes Gespräch wird nach jeder Runde im Projekt gespeichert und beim nächsten Öffnen fortgesetzt – die KI
+macht mit ihrem Kontext weiter (wie `claude --resume`). Die Dateien liegen nur lokal in `.freya-tde/ai/`;
+der Ordner `.freya-tde/` bringt eine eigene `.gitignore` mit `*` mit und wird nie committet, auch ohne
+Eintrag in der `.gitignore` des Projekts (Dateien nur für den Besitzer lesbar). Ein ungespeichertes Projekt
+hat noch keinen Ordner, sein Gespräch bleibt im Speicher. **Gespräch ▾** bietet:
+
+- **Neues Gespräch:** das bisherige kommt ins Archiv des Projekts.
+- **Übergeben an …:** eine andere KI macht mit diesem Gespräch weiter (ihr eigenes kommt ins Archiv). Zwischen
+  einer Kommandozeile und einer API-KI wird der Gesprächstext als Kontext übergeben.
+- **Frühere Gespräche:** ein archiviertes Gespräch zurückholen.
+- **Jetzt zusammenfassen** (siehe unten), bei einer Kommandozeile **Anmelden**.
+
+Eine kaputte oder neuere Verlaufsdatei wird nie überschrieben (`history_unreadable`).
+
+### Lange Gespräche zusammenfassen
+
+Bevor eine Nachricht rausgeht, schätzt Freya TDE den Kontext (etwa vier Zeichen je Token). Überschreitet er
+drei Viertel der Kontextgröße des Profils, fasst dieselbe KI die älteren Runden zusammen; die letzten Runden
+bleiben wörtlich, eine Werkzeugrunde wird nie zerschnitten, und das Fenster behält den vollständigen Text.
+Von Hand: **Gespräch ▾ → Jetzt zusammenfassen**. Die Kontextgröße steht im Profil (leer = übliche Größe des
+Anbieters, vorsichtig gewählt – bei lokalen Modellen mit größerem Kontext die eigene Zahl eintragen).
+
+### Freya TDE als MCP-Server
+
+KI-Kommandozeilen wie Claude Code nutzen dieselben Werkzeuge wie das KI-Fenster – mit denselben Rechten,
+Vorschauen und Rückgängig – über das Model Context Protocol:
+
+```bash
+claude mcp add freya -- freya-tde --mcp
+```
+
+`freya-tde --mcp [--project ordner]` ist ein Helfer, den die Kommandozeile startet: Er findet das laufende
+Freya TDE des Projekts über `.freya-tde/mcp.json` (127.0.0.1 mit zufälligem Token, nur für den Besitzer
+lesbar; auch aus Unterordnern) oder `FREYA_TDE_MCP` und reicht die Nachrichten nur weiter. Lesen läuft
+sofort; Änderungen erscheinen „mit Vorschau“ im KI-Fenster als Vorschlag mit dem Namen des Programms
+(`[claude-code] …`) und warten auf **Übernehmen** – abgelehnt bekommt die Kommandozeile einen Fehler mit Grund.
+Läuft Freya TDE für den Ordner nicht, meldet der Helfer das klar.
+
+### KI-Kommandozeilen im KI-Fenster
+
+- **Claude Code** (Anbieter „Claude Code (Kommandozeile)“): Freya TDE startet je Nachricht `claude -p` im
+  Projektordner mit Freyas MCP-Server und zeigt die Antworten; die Sitzung wird im Projekt gespeichert und mit
+  `--resume` fortgesetzt. Die eigenen Schreib- und Shell-Werkzeuge von Claude Code sind abgeschaltet – jede
+  Änderung geht über Freyas Werkzeuge. Programm aus dem Profil, `FREYA_TDE_CLAUDE` oder dem `PATH` (Windows:
+  `claude.exe` oder `claude.cmd` von npm). Freya TDE speichert keine Zugangsdaten und fragt nur
+  `claude auth status` ab; **Gespräch ▾ → Anmelden** startet `claude auth login` in einem Terminal, die Anmeldung
+  läuft im Browser beim Anbieter. Für die Nutzung gelten die Bedingungen des Anbieters.
+- **Agenten über ACP** (Anbieter „Agent (ACP)“, Agent Client Protocol): im Profil steht die Befehlszeile, z. B.
+  `gemini --acp`, `claude-agent-acp` oder `codex-acp`. Freya TDE startet den Agenten einmal je Gespräch, öffnet
+  seine Sitzung im Projektordner mit Freyas MCP-Server und lädt sie nach einem Neustart wieder. Freya TDE bietet
+  kein eigenes Dateisystem und Terminal an, schaltet die Sitzung in den Modus „erst fragen“ des Agenten und
+  beantwortet Freigaben selbst: Lesen, Suchen und Freyas Werkzeuge sind erlaubt, eigenes Bearbeiten, Löschen,
+  Verschieben und Shell lehnt es ab. Gemini CLI verbindet MCP-Server nur in Ordnern, denen es vertraut – den
+  Projektordner vorher in Gemini freigeben.
 
 Ein Test gegen einen echten Anbieter läuft mit
 `FREYA_TDE_TEST_AI="ollama|http://localhost:11434|qwen3:8b" cargo test -p freya-tde --test ai_live`

@@ -20,7 +20,9 @@ changes over.
 ## AI
 
 Several **AI profiles** with provider (Anthropic, OpenAI, Google Gemini, xAI, Mistral, DeepSeek, Groq,
-OpenRouter, Ollama, LM Studio or an own OpenAI-compatible server – local or in the network), model, address and API key; one default profile and one per project ("because project X is like this, I use
+OpenRouter, Ollama, LM Studio, an own OpenAI-compatible server – local or in the network –, Claude Code as
+command line tool or an agent over ACP), model, address (for Claude Code the program, for ACP the command line),
+API key and context size (empty = the provider's usual size; long conversations are summarised before); one default profile and one per project ("because project X is like this, I use
 AI Y"). **Abrufen** next to the model asks the provider for its models – with address and key as they are in
 the window, so already before "OK" – and fills the drop-down with them; the model can still be typed freely.
 If the API key would go over `http://` to another machine, a warning shows under the key.

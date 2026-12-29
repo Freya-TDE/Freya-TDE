@@ -19,8 +19,10 @@
 ## KI
 
 Mehrere **KI-Profile** mit Anbieter (Anthropic, OpenAI, Google Gemini, xAI, Mistral, DeepSeek, Groq,
-OpenRouter, Ollama, LM Studio oder ein eigener OpenAI-kompatibler Server – lokal oder im Netzwerk), Modell,
-Adresse und API-Key; ein Standardprofil und je Projekt ein eigenes („weil Projekt X so ist, nehme ich KI Y“).
+OpenRouter, Ollama, LM Studio, ein eigener OpenAI-kompatibler Server – lokal oder im Netzwerk –, Claude Code
+als Kommandozeile oder ein Agent über ACP), Modell, Adresse (bei Claude Code das Programm, bei ACP die
+Befehlszeile), API-Key und Kontextgröße (leer = übliche Größe des Anbieters; lange Gespräche werden vorher
+zusammengefasst); ein Standardprofil und je Projekt ein eigenes („weil Projekt X so ist, nehme ich KI Y“).
 **Abrufen** neben dem Modell fragt den Anbieter nach seinen Modellen – mit Adresse und Key, wie sie gerade im
 Fenster stehen, also schon vor „OK“ – und füllt damit die Auswahl; das Modell lässt sich weiter frei eintippen.
 Würde der API-Key über `http://` an einen anderen Rechner gehen, steht eine Warnung unter dem Key.

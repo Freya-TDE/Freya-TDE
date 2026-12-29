@@ -23,6 +23,7 @@ freya-tde --commands cmds.json          # apply designer commands (JSON)
 freya-tde --generate --show-code        # generate code and open it in the editor
 freya-tde --screenshots shots           # every window as PNG, then quit
 freya-tde --no-splash                   # without splash screen
+freya-tde --mcp [--project folder]      # MCP server for AI command line tools (stdio)
 ```
 
 Designer commands are JSON, e.g.:
@@ -44,9 +45,10 @@ overview is in [`ide/README.md`](../../ide/README.md).
 ![Window "AI"](../images/ai-en.png)
 
 The core is a library without UI (`freya_tde::ai`); the window **AI** (Window → AI, Ctrl+Shift+K) builds on
-it. At the top you choose the AI of the conversation from all profiles (drop-down); the switch applies from the
-next request, the conversation goes on with the new AI, and the choice is remembered for the project (like
-"For this project" in the settings). Next to it is what the AI may do. Requests run in the background, so
+it. At the top you choose the AI from all profiles (drop-down); every AI has its own conversation per project,
+switching shows the chosen AI's conversation, and the choice is remembered for the project (like "For this
+project" in the settings). The other AIs keep working in the background; the drop-down shows "working …" or
+"waiting for approval". Next to it is what the AI may do. Requests run in the background, so
 does `cargo`; the AI's changes go through the same commands as the designer (undoable) and show up in open
 code tabs at once.
 
@@ -80,6 +82,62 @@ code tabs at once.
   "Problems" (source AI, codes `skill_pack_no_key`, `skill_pack_signature`, `skill_pack_hash`,
   `skill_pack_version`, `skill_pack_invalid`). A pack skill replaces the built-in one of the same name and is
   trusted like it.
+
+### Conversations are kept
+
+Every conversation is stored in the project after every round and continued when the project is opened again
+– the AI goes on with its context (like `claude --resume`). The files are kept only locally in
+`.freya-tde/ai/`; the folder `.freya-tde/` carries its own `.gitignore` with `*` and is never committed, even
+without an entry in the project's `.gitignore` (files readable by the owner only). An unsaved project has no
+folder yet; its conversation stays in memory. **Conversation ▾** offers:
+
+- **New conversation:** the current one goes into the project's archive.
+- **Hand over to …:** another AI goes on with this conversation (its own goes into the archive). Between a
+  command line tool and an API AI the conversation text is handed over as context.
+- **Earlier conversations:** bring back an archived conversation.
+- **Summarise now** (see below), for a command line tool **Log in**.
+
+A broken or newer history file is never overwritten (`history_unreadable`).
+
+### Summarising long conversations
+
+Before a message is sent, Freya TDE estimates the context (about four characters per token). Once it passes
+three quarters of the profile's context size, the same AI summarises the older rounds; the last rounds stay
+word for word, a tool round is never cut and the window keeps the full text. By hand: **Conversation ▾ →
+Summarise now**. The context size is set in the profile (empty = the provider's usual size, chosen cautiously
+– for local models with a larger context enter your own number).
+
+### Freya TDE as MCP server
+
+AI command line tools such as Claude Code use the same tools as the AI window – with the same permissions,
+previews and undo – over the Model Context Protocol:
+
+```bash
+claude mcp add freya -- freya-tde --mcp
+```
+
+`freya-tde --mcp [--project folder]` is a helper the command line tool starts: it finds the running Freya TDE
+of the project through `.freya-tde/mcp.json` (127.0.0.1 with a random token, owner only; also from
+subfolders) or `FREYA_TDE_MCP` and only relays the messages. Reading runs at once; with "with preview" changes
+appear in the AI window as proposals with the program's name (`[claude-code] …`) and wait for **Accept** – a
+rejected one returns an error with the reason. If Freya TDE does not run for the folder, the helper says so.
+
+### AI command line tools in the AI window
+
+- **Claude Code** (provider "Claude Code (command line)"): Freya TDE runs `claude -p` for every message in the
+  project folder with Freya TDE's MCP server and shows the answers; the session is stored in the project and
+  continued with `--resume`. Claude Code's own edit and shell tools are switched off – every change goes
+  through Freya TDE's tools. Program from the profile, `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe`
+  or npm's `claude.cmd`). Freya TDE stores no login data and only asks `claude auth status`; **Conversation ▾ →
+  Log in** runs `claude auth login` in a terminal, the login happens in the browser at the provider. The
+  provider's terms apply.
+- **Agents over ACP** (provider "Agent (ACP)", Agent Client Protocol): the profile holds the command line, e.g.
+  `gemini --acp`, `claude-agent-acp` or `codex-acp`. Freya TDE starts the agent once per conversation, opens
+  its session in the project folder with Freya TDE's MCP server and loads it again after a restart. Freya TDE
+  offers no file system or terminal of its own, switches the session into the agent's "ask first" mode and
+  answers permission requests itself: reading, searching and Freya TDE's tools are allowed, the agent's own
+  editing, deleting, moving and shell are refused. Gemini CLI connects MCP servers only in folders it trusts –
+  trust the project folder in Gemini first.
 
 A test against a real provider runs with
 `FREYA_TDE_TEST_AI="ollama|http://localhost:11434|qwen3:8b" cargo test -p freya-tde --test ai_live`
