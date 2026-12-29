@@ -429,7 +429,13 @@ impl AiWindow {
                 .iter()
                 .map(|p| {
                     let mut item = if p.model.is_empty() {
-                        format!("{} ({})", p.name, p.provider.label())
+                        // „Claude Code (Kommandozeile)“ statt doppeltem Namen.
+                        let label = p.provider.label();
+                        if label.starts_with(&p.name) {
+                            label
+                        } else {
+                            format!("{} ({label})", p.name)
+                        }
                     } else {
                         format!("{} – {}", p.name, p.model)
                     };

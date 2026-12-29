@@ -246,6 +246,41 @@ fn main() {
     if let Some((_, w)) = ide_window(&ide, window::DATABASE) {
         shot(&w, "database");
     }
+    // KI-Fenster: zwei Profile und ein gespeichertes Gespräch (so lädt es das
+    // Fenster beim Öffnen des Projekts).
+    {
+        use freya_tde::ai::{History, SavedConversation};
+        use freya_tde::settings::{AiProfile, AiProvider, SettingsEdit};
+        let mut edit = SettingsEdit::new(&ide.settings());
+        edit.settings
+            .ai
+            .profiles
+            .push(AiProfile::new("Claude Code", AiProvider::ClaudeCode));
+        let mut ollama = AiProfile::new("Ollama", AiProvider::Ollama);
+        ollama.model = "qwen3:8b".into();
+        edit.settings.ai.profiles.push(ollama);
+        edit.settings.ai.show_on_new_project = false;
+        ide.update_settings(&edit).unwrap();
+        let mut saved = SavedConversation::new("Claude Code");
+        saved.title = t("Knopf Abbrechen", "Cancel button");
+        saved.cli_session = Some("demo".into());
+        saved.transcript = [
+            t(
+                "Du: Lege unter dem Passwortfeld einen Knopf „Abbrechen“ an und verbinde ihn mit einem Handler.",
+                "Du: Add a “Cancel” button below the password field and connect it to a handler.",
+            ),
+            "  · [claude-code] read_form main_form".into(),
+            "  ? [claude-code] Designer: add_widget, set_property, set_event".into(),
+            "  ✓ [claude-code] Designer: add_widget, set_property, set_event".into(),
+            "  ✓ [claude-code] generate_code".into(),
+            t(
+                "KI: Der Knopf `cancel` liegt jetzt unter dem Passwortfeld; `cancel_clicked` in src/main_form.rs ist angelegt und wartet auf deinen Code.",
+                "KI: The button `cancel` is now below the password field; `cancel_clicked` in src/main_form.rs is created and waits for your code.",
+            ),
+        ]
+        .join("\n");
+        History::new(&project_dir).save(&saved).unwrap();
+    }
     ide.show_ai();
     pump(800);
     if let Some((_, w)) = ide_window(&ide, window::AI) {

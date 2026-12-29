@@ -82,6 +82,17 @@ fn ai_server(
     (addr, rx)
 }
 
+/// Tests named in `FREYA_TDE_UI_SKIP` (comma-separated, e.g. `lsp_marks,debugger`) are
+/// skipped – for machines where a tool is missing or too slow.
+fn skipped(name: &str) -> bool {
+    let skip = std::env::var("FREYA_TDE_UI_SKIP").unwrap_or_default();
+    let hit = skip.split(',').any(|s| s.trim() == name);
+    if hit {
+        println!("test {name} ... übersprungen (FREYA_TDE_UI_SKIP)");
+    }
+    hit
+}
+
 fn main() {
     // Eigene Konfiguration, damit die Fensteranordnung des Nutzers unberührt bleibt.
     let home = std::env::temp_dir().join(format!("freya-ui-{}", std::process::id()));
@@ -702,7 +713,8 @@ fn main() {
     }
 
     // rust-analyzer: ein Fehler im Editor erscheint als Marke am Rand.
-    if std::process::Command::new(freya_tde::lsp::program())
+    if skipped("lsp_marks") {
+    } else if std::process::Command::new(freya_tde::lsp::program())
         .arg("--version")
         .output()
         .is_ok()
@@ -830,7 +842,8 @@ fn main() {
     }
 
     // Debugger: Haltepunkt per Klick in den Rand, F9, Schritt, Ausdruck, Ende.
-    if freya_tde::debug::Adapter::find().is_ok() {
+    if skipped("debugger") {
+    } else if freya_tde::debug::Adapter::find().is_ok() {
         use freya_tde::debug::State;
         let demo_dir = project_dir.join("tools/dbgdemo");
         std::fs::create_dir_all(demo_dir.join("src")).unwrap();
