@@ -136,6 +136,31 @@ fn full_registry(dirs: &[PathBuf]) -> (TypeRegistry, Vec<String>) {
     (registry, names)
 }
 
+/// Build messages for providing the Firebird runtime (warnings and errors;
+/// the program still built).
+fn firebird_messages(
+    result: Result<crate::firebird::Installed, crate::firebird::FirebirdError>,
+) -> Vec<tdr_core::preview::BuildMessage> {
+    let message = |code: &str, detail: &str| tdr_core::preview::BuildMessage {
+        severity: tdr_core::Severity::Warning,
+        message: format!("{code}: {detail}"),
+        code: Some(code.to_owned()),
+        file: None,
+        line: None,
+        column: None,
+        element: None,
+        rendered: None,
+    };
+    match result {
+        Ok(installed) => installed
+            .warnings
+            .iter()
+            .map(|(code, detail)| message(code, detail))
+            .collect(),
+        Err(e) => vec![message(e.code, &e.detail)],
+    }
+}
+
 /// Result of a background Git operation: what, clear the commit message,
 /// a cloned folder to open, result.
 type GitResult = (String, bool, Option<PathBuf>, Result<String, GitError>);
@@ -2427,6 +2452,10 @@ impl Ide {
         let Some(sender) = self.build_results.borrow().clone() else {
             return;
         };
+        // Embedded-Firebird: die Laufzeit kommt nach dem Bauen neben das Programm.
+        let firebird = crate::firebird::needs_embedded(self.session().document().forms())
+            .then(|| self.firebird_table())
+            .flatten();
         self.building.set(true);
         self.run_after_build.set(then_run);
         self.main.set_status(&tr!("status.building"));
@@ -2452,8 +2481,29 @@ impl Ide {
                     executable: None,
                 }
             });
+            let mut report = report;
+            if let (true, Some(table), Some(exe)) =
+                (report.success, firebird.as_ref(), report.executable.clone())
+            {
+                report
+                    .messages
+                    .extend(firebird_messages(crate::firebird::provide(
+                        table,
+                        &exe,
+                        &mut crate::firebird::download,
+                    )));
+            }
             sender.send(report);
         });
+    }
+
+    /// The runtime table of the `firebird` pack, if it is installed.
+    fn firebird_table(&self) -> Option<crate::firebird::RuntimeTable> {
+        self.pack_dirs
+            .iter()
+            .map(|d| d.join("firebird"))
+            .find(|d| d.join(crate::firebird::TABLE_FILE).is_file())
+            .and_then(|d| crate::firebird::RuntimeTable::load(&d).ok())
     }
 
     fn build_finished(&self, report: tdr_core::preview::BuildReport) {

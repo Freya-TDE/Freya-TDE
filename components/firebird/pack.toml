@@ -185,18 +185,34 @@ impl FirebirdPool {
                 .user(user)
                 .charset(rsfbclient::charset::UTF_8);
             firebird_set_root(&root);
-            if create && !database.exists() {
-                if let Some(parent) = database.parent() {
-                    std::fs::create_dir_all(parent)?;
+            // macOS: Firebird lädt ICU über `lib/libicuuc.<n>.dylib` relativ zum
+            // Arbeitsordner – für das erste Öffnen kurz in die Wurzel wechseln
+            // (ICU bleibt danach geladen).
+            let previous = if cfg!(target_os = "macos") {
+                let previous = std::env::current_dir().ok();
+                std::env::set_current_dir(&root)?;
+                previous
+            } else {
+                None
+            };
+            let opened = (|| -> Result<Self, Error> {
+                if create && !database.exists() {
+                    if let Some(parent) = database.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    drop(builder.create_database()?);
                 }
-                drop(builder.create_database()?);
+                let pool = r2d2::Pool::builder()
+                    .max_size(max_connections)
+                    .build(r2d2_firebird::FirebirdConnectionManager::new(builder))?;
+                let pool = Self::Embedded(pool);
+                pool.check_version()?;
+                Ok(pool)
+            })();
+            if let Some(previous) = previous {
+                let _ = std::env::set_current_dir(previous);
             }
-            let pool = r2d2::Pool::builder()
-                .max_size(max_connections)
-                .build(r2d2_firebird::FirebirdConnectionManager::new(builder))?;
-            let pool = Self::Embedded(pool);
-            pool.check_version()?;
-            Ok(pool)
+            opened
         })
         .await?
     }

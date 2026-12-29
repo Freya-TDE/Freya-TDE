@@ -13,6 +13,7 @@ pub mod database;
 pub mod debug;
 pub mod desktop;
 pub mod files;
+pub mod firebird;
 pub mod flutter;
 pub mod git;
 pub mod i18n;

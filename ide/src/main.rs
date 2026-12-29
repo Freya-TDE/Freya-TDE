@@ -9,6 +9,7 @@
 //! freya-tde --screenshots ordner            # alle Fenster als PNG speichern, beenden
 //! freya-tde --no-splash                     # ohne Startbildschirm
 //! freya-tde --mcp [--project ordner]        # MCP-Server für KI-Kommandozeilen (stdio)
+//! freya-tde --firebird-runtime programm     # Firebird-Laufzeit neben das Programm legen
 //! ```
 
 // Unter Windows ein GUI-Programm ohne eigenes Konsolenfenster (Release-Builds);
@@ -61,6 +62,10 @@ fn main() {
     // Als MCP-Server einer KI-Kommandozeile gestartet: zum laufenden Freya
     // TDE weiterreichen, sonst nichts.
     if let Some(code) = freya_tde::mcp::helper_main() {
+        std::process::exit(code);
+    }
+    // Firebird-Laufzeit neben ein Programm legen (Skripte, Releases).
+    if let Some(code) = freya_tde::firebird::helper_main() {
         std::process::exit(code);
     }
 

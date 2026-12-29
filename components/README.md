@@ -129,8 +129,16 @@ Beides ergibt `crate::app::FirebirdPool` mit `query(sql, params)` (Zeilen `rsfbc
 und `engine_version()`; Parameter mit `?` als `Vec<rsfbclient::SqlType>` (`rsfbclient::IntoParam::into_param(x)`).
 Spalten liest `crate::app::firebird_get::<T>(row, "name")` über den Namen (ohne Groß-/Kleinschreibung – Firebird
 speichert Namen groß). `Query` (Verbindung und SQL) ist Datenquelle für Listen, DataGrid, DataSet und Felder und
-schreibt bearbeitete Zeilen mit `table`/`key` zurück (`UPDATE … ?`, `INSERT`, `DELETE`). Die Laufzeit lädt und
-liefert Freya TDE in einer späteren Etappe selbst mit; bis dahin gehört sie von Hand nach `<Programm>/firebird`.
+schreibt bearbeitete Zeilen mit `table`/`key` zurück (`UPDATE … ?`, `INSERT`, `DELETE`). Die Laufzeit lädt Freya TDE
+selbst: Version und SHA-256 je System stehen in `firebird/runtime.toml` (offizielle Pakete von GitHub), ausgepackt
+im Cache (`<cache>/freya-tde/firebird/<version>/<system>/`), nach jedem Bauen eines Projekts mit Embedded-Verbindung
+nach `target/<profil>/firebird/` gelegt – mit eigener `firebird.conf` (`ServerMode = SuperClassic`, mehrere Prozesse
+dürfen dieselbe Datei öffnen) und den Lizenztexten (IPL, IDPL). Für eigene Skripte und Releases:
+`freya-tde --firebird-runtime <programm>`. Linux: `libtommath` fehlt im offiziellen Paket und kommt aus dem System
+(Warnung `firebird_libtommath_missing`, wenn es fehlt). macOS: aus dem `.pkg` (xar, gzip, cpio); die Bibliotheken
+verweisen auf `@loader_path` statt auf das Framework und werden neu signiert (braucht die Xcode-Kommandozeilenwerkzeuge);
+ICU lädt Firebird dort relativ zum Arbeitsordner, deshalb wechselt das Programm für das erste Öffnen kurz in die
+Laufzeit. Windows: nur x64.
 *Firebird 5 and newer only: server (pure Rust, no fbclient) or embedded (runtime in `<program>/firebird`), both as
 `FirebirdPool`; `Query` is a data source with write back.*
 

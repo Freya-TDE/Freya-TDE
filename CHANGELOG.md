@@ -18,6 +18,12 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   `Query` is a data source for lists, grids, data sets and bound fields and writes edited rows back (`table`,
   `key`). Generated code uses `crate::app::FirebirdPool` (`query`, `execute`, `engine_version`) and
   `firebird_get` (columns by name). Driver rsfbclient 0.31 (MIT) with r2d2_firebird.
+- Firebird runtime for embedded databases: Freya TDE downloads the official Firebird 5 package of the system itself
+  (version and SHA-256 pinned in `components/firebird/runtime.toml`), unpacks it into its cache and puts the
+  embedded part next to the program after every build (`target/<profile>/firebird`, own `firebird.conf` with
+  `ServerMode = SuperClassic`, licence texts). `freya-tde --firebird-runtime <program>` does the same for own
+  scripts and releases. Linux ships the system's `libtommath`; macOS unpacks the `.pkg` and relocates and re-signs
+  its libraries.
 - AI conversations are kept: every AI (profile) has its own conversation per project, stored after every round
   and continued when the project is opened again – the AI goes on with its context. Stored only locally in the
   project in `.freya-tde/`, which carries its own `.gitignore` (`*`), so it is never committed.

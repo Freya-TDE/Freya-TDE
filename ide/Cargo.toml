@@ -39,6 +39,11 @@ proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 ureq = { version = "3.5.2", features = ["json"] }
 # Prüfsummen freigegebener Projekt-Skills. / Checksums of approved project skills.
 sha2 = "0.11.1"
+# Firebird-Laufzeit auspacken (Linux tar.gz, Windows zip, macOS pkg: xar/gzip/cpio).
+# Unpacking the Firebird runtime.
+flate2 = "1.2.0"
+tar = "0.4.47"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 # Signatur der Skill-Pakete prüfen (Ed25519). / Verify signed skill packs.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
 
