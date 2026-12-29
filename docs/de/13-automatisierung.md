@@ -131,14 +131,18 @@ Läuft Freya TDE für den Ordner nicht, meldet der Helfer das klar.
   `--resume` fortgesetzt. Die eigenen Schreib- und Shell-Werkzeuge von Claude Code sind abgeschaltet – jede
   Änderung geht über Freyas Werkzeuge. Programm aus dem Profil, `FREYA_TDE_CLAUDE` oder dem `PATH` (Windows:
   `claude.exe` oder `claude.cmd` von npm). Freya TDE speichert keine Zugangsdaten und fragt nur
-  `claude auth status` ab; **Gespräch ▾ → Anmelden** startet `claude auth login` in einem Terminal, die Anmeldung
-  läuft im Browser beim Anbieter. Für die Nutzung gelten die Bedingungen des Anbieters.
+  `claude auth status` ab. Ist Claude Code nicht angemeldet, startet Freya TDE gleich `claude auth login` in einem
+  Terminal (auch über **Gespräch ▾ → Anmelden**), die Anmeldung läuft im Browser beim Anbieter; die Nachricht
+  steht wieder in der Eingabe. Für die Nutzung gelten die Bedingungen des Anbieters.
 - **Agenten über ACP** (Anbieter „Agent (ACP)“, Agent Client Protocol): im Profil steht die Befehlszeile, z. B.
   `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` oder `codex-acp`. Freya TDE startet den Agenten einmal je Gespräch, öffnet
   seine Sitzung im Projektordner mit Freyas MCP-Server und lädt sie nach einem Neustart wieder. Freya TDE bietet
   kein eigenes Dateisystem und Terminal an, schaltet die Sitzung in den Modus „erst fragen“ des Agenten und
   beantwortet Freigaben selbst: Lesen, Suchen und Freyas Werkzeuge sind erlaubt, eigenes Bearbeiten, Löschen,
-  Verschieben und Shell lehnt es ab. Gemini CLI verbindet MCP-Server nur in Ordnern, denen es vertraut – den
+  Verschieben und Shell lehnt es ab. Ist der Agent nicht angemeldet, startet Freya TDE seine Anmeldung gleich
+  selbst – im Terminal, wenn der Agent dafür einen Befehl nennt (`agy acp --login`, beim Claude-Adapter das Abo),
+  sonst bittet es den Agenten, sich selbst anzumelden. Wege mit Abrechnung (API-Key, Console, Cloud, Gateway)
+  wählt Freya TDE nie von sich aus. Gemini CLI verbindet MCP-Server nur in Ordnern, denen es vertraut – den
   Projektordner vorher in Gemini freigeben. `FREYA_TDE_DEBUG_ACP=1` schreibt alle Nachrichten des Agenten auf
   stderr (Diagnose).
 

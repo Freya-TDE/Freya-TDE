@@ -128,15 +128,19 @@ rejected one returns an error with the reason. If Freya TDE does not run for the
   project folder with Freya TDE's MCP server and shows the answers; the session is stored in the project and
   continued with `--resume`. Claude Code's own edit and shell tools are switched off – every change goes
   through Freya TDE's tools. Program from the profile, `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe`
-  or npm's `claude.cmd`). Freya TDE stores no login data and only asks `claude auth status`; **Conversation ▾ →
-  Log in** runs `claude auth login` in a terminal, the login happens in the browser at the provider. The
+  or npm's `claude.cmd`). Freya TDE stores no login data and only asks `claude auth status`. If Claude Code is not
+  logged in, Freya TDE runs `claude auth login` in a terminal right away (also **Conversation ▾ → Log in**), the
+  login happens in the browser at the provider; the message is back in the input. The
   provider's terms apply.
 - **Agents over ACP** (provider "Agent (ACP)", Agent Client Protocol): the profile holds the command line, e.g.
   `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` or `codex-acp`. Freya TDE starts the agent once per conversation, opens
   its session in the project folder with Freya TDE's MCP server and loads it again after a restart. Freya TDE
   offers no file system or terminal of its own, switches the session into the agent's "ask first" mode and
   answers permission requests itself: reading, searching and Freya TDE's tools are allowed, the agent's own
-  editing, deleting, moving and shell are refused. Gemini CLI connects MCP servers only in folders it trusts –
+  editing, deleting, moving and shell are refused. If the agent is not logged in, Freya TDE starts its login
+  right away – in a terminal when the agent names a command for it (`agy acp --login`, the subscription for the
+  Claude adapter), else it asks the agent to log in itself. Ways with billing (API key, console, cloud, gateway)
+  are never chosen by Freya TDE on its own. Gemini CLI connects MCP servers only in folders it trusts –
   trust the project folder in Gemini first. `FREYA_TDE_DEBUG_ACP=1` prints every message of the agent to stderr
   (diagnosis).
 

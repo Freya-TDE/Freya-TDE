@@ -63,6 +63,8 @@ pub enum AiDone {
     Cli(String, u64, ai::cli::CliEvent),
     /// The command line tool ended (generation, error).
     CliEnd(String, u64, Result<(), AiError>),
+    /// The agent needs a login in a terminal (command line).
+    CliLogin(String, String),
 }
 
 const M: i32 = 6;
@@ -100,6 +102,11 @@ struct Chat {
     handed_context: Option<String>,
     /// The running ACP agent and its session (kept between messages).
     acp: Arc<Mutex<Option<AcpLink>>>,
+    /// The last message to a command line tool (back into the input when
+    /// it first has to log in).
+    last_prompt: Option<String>,
+    /// How this agent logs in in a terminal, once it told us.
+    login_command: Option<String>,
 }
 
 /// An ACP agent of a conversation: connection, session and the request
@@ -1408,15 +1415,38 @@ impl Ide {
                 });
                 if let Err(e) = result {
                     self.ai_log(&profile, &format!("Fehler: {} ({})", e.detail, e.code));
-                    let status = if e.code == ai::codes::CLI_NOT_LOGGED_IN {
-                        tr!("ai.cli_login_needed")
+                    if e.code == ai::codes::CLI_NOT_LOGGED_IN {
+                        // Gleich anmelden; die Nachricht kommt zurück in die Eingabe.
+                        let last = self.ai_chat(&profile, |c| c.last_prompt.clone());
+                        if let Some(text) = last
+                            && self.ai_is_visible(&profile)
+                            && self.ai_window.input.text().trim().is_empty()
+                        {
+                            self.ai_window.input.set_text(&text);
+                        }
+                        if !self.ai_is_acp(&profile) {
+                            let program = self
+                                .settings
+                                .borrow()
+                                .ai
+                                .profile(&profile)
+                                .map(ai::cli::program);
+                            if let Some(program) = program {
+                                self.ai_start_login(&profile, &ai::cli::login_command(&program));
+                            }
+                        } else if self.ai_chat(&profile, |c| c.login_command.is_none()) {
+                            self.ai_set_status(&profile, &tr!("ai.cli_login_needed"));
+                        }
                     } else {
-                        String::new()
-                    };
-                    self.ai_set_status(&profile, &status);
+                        self.ai_set_status(&profile, "");
+                    }
                 }
                 self.ai_save(&profile);
                 self.ai_window.refresh(self);
+            }
+            AiDone::CliLogin(profile, command) => {
+                self.ai_chat(&profile, |c| c.login_command = Some(command.clone()));
+                self.ai_start_login(&profile, &command);
             }
             AiDone::Models(request, result) => self.settings_models_done(request, result),
         }
@@ -1474,6 +1504,7 @@ impl Ide {
             c.busy = true;
             c.generation += 1;
             c.streamed.clear();
+            c.last_prompt = Some(text.to_owned());
             (
                 saved.cli_session.clone(),
                 prompt,
@@ -1538,6 +1569,7 @@ impl Ide {
             };
             c.busy = true;
             c.generation += 1;
+            c.last_prompt = Some(text.to_owned());
             let slot = Arc::new(Mutex::new(None));
             c.cli_child = Some(slot.clone());
             (saved.cli_session.clone(), prompt, c.generation, slot)
@@ -1639,22 +1671,35 @@ impl Ide {
             return;
         };
         let command = if p.provider == crate::settings::AiProvider::Acp {
-            // Ein ACP-Agent meldet sich in seinem eigenen Programm an.
-            p.endpoint
-                .as_deref()
-                .and_then(ai::acp::parse_command)
-                .map(|(program, _)| ai::cli::login_command(&program).replace(" auth login", ""))
+            // Wie der Agent sich anmeldet, sagt er selbst (bekannt nach dem
+            // ersten Versuch); sonst das Programm im Terminal.
+            self.ai_chat(&profile, |c| c.login_command.clone())
+                .or_else(|| {
+                    p.endpoint
+                        .as_deref()
+                        .and_then(ai::acp::parse_command)
+                        .map(|(program, _)| ai::acp::terminal_login(&program, &[], &[]))
+                })
                 .unwrap_or_default()
         } else {
             ai::cli::login_command(&ai::cli::program(&p))
         };
+        self.ai_start_login(&profile, &command);
+    }
+
+    /// Runs a login command line in a new terminal of Freya TDE.
+    fn ai_start_login(&self, profile: &str, command: &str) {
+        if command.trim().is_empty() {
+            return;
+        }
+        self.ai_log(profile, &format!("  ▶ {command}"));
         self.new_terminal();
         if let Some(view) = self.panel.terminals.active()
             && let Some(terminal) = view.terminal().as_ref()
         {
             terminal.write_text(&format!("{command}\r"));
         }
-        self.ai_set_status(&profile, &tr!("ai.cli_login_started"));
+        self.ai_set_status(profile, &tr!("ai.cli_login_started"));
     }
 
     /// Runs `f` with the conversation of `profile` and the IDE's workspace,
@@ -2158,6 +2203,11 @@ impl Ide {
         self.ai_window.transcript.text()
     }
 
+    /// The text in the input of the AI window (automation).
+    pub fn ai_input(&self) -> String {
+        self.ai_window.input.text()
+    }
+
     /// Picks entry `index` of the profile drop-down like the developer
     /// (automation; the change goes through the drop-down's signal).
     pub fn ai_choose_profile(&self, index: usize) {
@@ -2317,7 +2367,26 @@ fn run_acp(
             };
             events.send(AiDone::Cli(who.clone(), turn.load(Ordering::SeqCst), event));
         });
-        let session = connection.open_session(dir, servers, resume.as_deref())?;
+        let session = match connection.open_session(dir, servers.clone(), resume.as_deref()) {
+            Err(e) if e.code == ai::codes::CLI_NOT_LOGGED_IN => {
+                match ai::acp::login_method(&connection.capabilities()) {
+                    // Der Agent meldet sich selbst an (Browser); danach noch einmal.
+                    Some(ai::acp::Login::Agent(method)) => {
+                        connection.authenticate(&method)?;
+                        connection.open_session(dir, servers, resume.as_deref())?
+                    }
+                    Some(ai::acp::Login::Terminal(extra)) => {
+                        sender.send(AiDone::CliLogin(
+                            profile.to_owned(),
+                            ai::acp::terminal_login(program, args, &extra),
+                        ));
+                        return Err(e);
+                    }
+                    None => return Err(e),
+                }
+            }
+            other => other?,
+        };
         sender.send(AiDone::Cli(
             profile.to_owned(),
             generation,
@@ -2334,7 +2403,24 @@ fn run_acp(
     let (connection, session) = (link.connection.clone(), link.session.clone());
     // Nicht gesperrt halten, solange der Agent arbeitet (Abbrechen braucht es).
     drop(guard);
-    let (stop, input_tokens, output_tokens) = connection.prompt(&session, prompt)?;
+    let (stop, input_tokens, output_tokens) = match connection.prompt(&session, prompt) {
+        Err(e) if e.code == ai::codes::CLI_NOT_LOGGED_IN => {
+            // Nach einer Anmeldung im Terminal neu verbinden (so will es ACP).
+            *slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            if let Some(ai::acp::Login::Terminal(extra)) =
+                ai::acp::login_method(&connection.capabilities())
+            {
+                sender.send(AiDone::CliLogin(
+                    profile.to_owned(),
+                    ai::acp::terminal_login(program, args, &extra),
+                ));
+            }
+            return Err(e);
+        }
+        other => other?,
+    };
     sender.send(AiDone::Cli(
         profile.to_owned(),
         generation,

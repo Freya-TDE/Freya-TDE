@@ -1989,6 +1989,15 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
             ide.ai_transcript()
         );
         assert!(!ide.ai_transcript().contains("Echo: Noch etwas"));
+        // Die Anmeldung startet gleich im Terminal, die Nachricht ist wieder in der Eingabe.
+        assert!(
+            ide.ai_transcript()
+                .contains(&format!("▶ {} auth login", fake.display())),
+            "{}",
+            ide.ai_transcript()
+        );
+        assert_eq!(ide.ai_input(), "Noch etwas");
+        assert!(ide.terminal_count() >= 1);
         println!("test claude code cli ... ok");
         passed += 1;
     }
@@ -2010,7 +2019,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
         std::fs::write(
             &agent,
             format!(
-                r#"import json, sys
+                r#"import json, os, sys
 log = open({log:?}, "a")
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
@@ -2018,7 +2027,9 @@ for line in sys.stdin:
     m = json.loads(line); log.write(line); log.flush()
     method, i = m.get("method"), m.get("id")
     if method == "initialize":
-        send({{"jsonrpc": "2.0", "id": i, "result": {{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}}}}})
+        send({{"jsonrpc": "2.0", "id": i, "result": {{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}, "authMethods": [{{"id": "key", "name": "API key"}}, {{"id": "term", "name": "Log in", "type": "terminal", "args": ["--login"]}}]}}}})
+    elif method == "session/prompt" and os.path.exists({out:?}):
+        send({{"jsonrpc": "2.0", "id": i, "error": {{"code": -32000, "message": "Authentication required"}}}})
     elif method == "session/new":
         send({{"jsonrpc": "2.0", "id": i, "result": {{"sessionId": "acp-1"}}}})
     elif method == "session/load":
@@ -2032,7 +2043,8 @@ for line in sys.stdin:
         send({{"jsonrpc": "2.0", "id": 77, "method": "session/request_permission", "params": {{"sessionId": "acp-1", "toolCall": {{"toolCallId": "w", "title": "Write notes.txt", "kind": "edit"}}, "options": [{{"optionId": "y", "kind": "allow_once"}}, {{"optionId": "n", "kind": "reject_once"}}]}}}})
         log.write(sys.stdin.readline()); log.flush()
         send({{"jsonrpc": "2.0", "id": i, "result": {{"stopReason": "end_turn", "usage": {{"inputTokens": 5, "outputTokens": 6}}}}}})
-"#
+"#,
+                out = parent.join("logged-out").display()
             ),
         )
         .unwrap();
@@ -2095,6 +2107,23 @@ for line in sys.stdin:
                 .unwrap()
                 .contains("session/load")
         );
+        // Abgemeldet: Freya startet die Anmeldung des Agenten im Terminal (nicht den API-Key).
+        std::fs::write(parent.join("logged-out"), "").unwrap();
+        again.ai_send("Noch einmal").unwrap();
+        assert!(
+            pump_until(20, || !again.ai_busy()
+                && again.ai_transcript().contains("--login")),
+            "{}",
+            again.ai_transcript()
+        );
+        assert!(
+            again
+                .ai_transcript()
+                .contains(&format!("▶ python3 {} --login", agent.display())),
+            "{}",
+            again.ai_transcript()
+        );
+        assert_eq!(again.ai_input(), "Noch einmal");
         println!("test acp agent ... ok");
         passed += 1;
     }

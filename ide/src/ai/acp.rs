@@ -306,7 +306,8 @@ impl AcpConnection {
             json!({
                 "protocolVersion": PROTOCOL_VERSION,
                 // Kein eigenes Dateisystem, kein Terminal: Änderungen über Freyas MCP.
-                "clientCapabilities": {},
+                // Anmelden im Terminal kann Freya (der Agent nennt den Befehl).
+                "clientCapabilities": {"auth": {"terminal": true}},
                 "clientInfo": {"name": "freya-tde", "title": "Freya TDE",
                     "version": env!("CARGO_PKG_VERSION")},
             }),
@@ -376,6 +377,12 @@ impl AcpConnection {
         Ok(id)
     }
 
+    /// Asks the agent to log in with `method` (it opens the browser itself).
+    pub fn authenticate(&self, method: &str) -> Result<(), AiError> {
+        self.request("authenticate", json!({"methodId": method}))
+            .map(|_| ())
+    }
+
     /// Sends the developer's message; returns the stop reason when the
     /// turn is over (`end_turn`, `cancelled` …) and the tokens if given.
     pub fn prompt(&self, session: &str, text: &str) -> Result<(String, u64, u64), AiError> {
@@ -443,6 +450,74 @@ fn spawn(command: &mut Command, program: &Path) -> Result<Child, AiError> {
             AiError::new(codes::CLI_FAILED, format!("{}: {e}", program.display()))
         }
     })
+}
+
+/// How an agent logs in (from its `authMethods`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Login {
+    /// Run the agent's command plus these arguments in a terminal.
+    Terminal(Vec<String>),
+    /// Ask the agent with `authenticate` (it logs in itself).
+    Agent(String),
+}
+
+/// The login Freya TDE starts by itself: a way without billing (no API
+/// key, console, cloud or gateway account), in a terminal if the agent
+/// offers one, else done by the agent. `None` if only billed ways exist –
+/// those are the developer's choice.
+pub fn login_method(capabilities: &Value) -> Option<Login> {
+    let methods = capabilities["authMethods"].as_array()?;
+    let billed = |m: &Value| {
+        let text = format!("{} {} {}", m["id"], m["name"], m["description"]).to_ascii_lowercase();
+        [
+            "console",
+            "api key",
+            "api-key",
+            "billing",
+            "vertex",
+            "enterprise",
+            "gateway",
+            "cloud",
+        ]
+        .iter()
+        .any(|w| text.contains(w))
+    };
+    let free: Vec<&Value> = methods.iter().filter(|m| !billed(m)).collect();
+    free.iter()
+        .find(|m| m["type"] == "terminal")
+        .map(|m| {
+            Login::Terminal(
+                m["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a.as_str().map(str::to_owned))
+                    .collect(),
+            )
+        })
+        .or_else(|| {
+            free.iter()
+                .find(|m| m.get("type").is_none_or(|t| t == "agent"))
+                .and_then(|m| m["id"].as_str())
+                .map(|id| Login::Agent(id.to_owned()))
+        })
+}
+
+/// The command line of a terminal login: the agent's command plus the
+/// method's arguments (quoted where needed).
+pub fn terminal_login(program: &Path, args: &[String], extra: &[String]) -> String {
+    std::iter::once(program.display().to_string())
+        .chain(args.iter().cloned())
+        .chain(extra.iter().cloned())
+        .map(|a| {
+            if a.contains(' ') {
+                format!("\"{a}\"")
+            } else {
+                a
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// JSON-RPC error → AiError (`-32000` = the agent needs a login).
@@ -661,6 +736,56 @@ mod tests {
         assert_eq!(servers[0]["env"][0]["name"], crate::mcp::ENV);
     }
 
+    #[test]
+    fn login_without_billing() {
+        // Antigravity: Google-Konto im Terminal statt API-Key.
+        let agy = json!({"authMethods": [
+            {"id": "oauth-personal", "name": "Continue with Google"},
+            {"id": "gemini-api-key", "name": "Gemini API key"},
+            {"id": "terminal-login", "name": "Log in from the terminal", "type": "terminal",
+             "args": ["--login"]}]});
+        assert_eq!(
+            login_method(&agy),
+            Some(Login::Terminal(vec!["--login".into()]))
+        );
+        // Claude-Adapter: Abo, nicht die Console (API-Abrechnung).
+        let claude = json!({"authMethods": [
+            {"id": "console-login", "name": "Anthropic Console", "description": "API usage billing",
+             "type": "terminal", "args": ["--cli", "auth", "login", "--console"]},
+            {"id": "claude-ai-login", "name": "Claude Subscription", "type": "terminal",
+             "args": ["--cli", "auth", "login", "--claudeai"]}]});
+        assert_eq!(
+            login_method(&claude),
+            Some(Login::Terminal(vec![
+                "--cli".into(),
+                "auth".into(),
+                "login".into(),
+                "--claudeai".into()
+            ]))
+        );
+        // Gemini CLI: nur Wege des Agenten.
+        let gemini = json!({"authMethods": [
+            {"id": "oauth-personal", "name": "Log in with Google"},
+            {"id": "gemini-api-key", "name": "Gemini API key"},
+            {"id": "vertex-ai", "name": "Vertex AI"}]});
+        assert_eq!(
+            login_method(&gemini),
+            Some(Login::Agent("oauth-personal".into()))
+        );
+        // Nur bezahlte Wege: Freya wählt nichts.
+        let billed = json!({"authMethods": [{"id": "api-key", "name": "API key"}]});
+        assert_eq!(login_method(&billed), None);
+        assert_eq!(login_method(&json!({})), None);
+        assert_eq!(
+            terminal_login(Path::new("agy"), &["acp".into()], &["--login".into()]),
+            "agy acp --login"
+        );
+        assert_eq!(
+            terminal_login(Path::new("/opt/my agent"), &[], &["x".into()]),
+            "\"/opt/my agent\" x"
+        );
+    }
+
     /// A fake agent on the other end of two pipes.
     fn fake_agent(load: bool) -> (Arc<AcpConnection>, std::thread::JoinHandle<Vec<Value>>) {
         let (client_read, mut agent_write) = std::io::pipe().unwrap();
@@ -762,7 +887,7 @@ mod tests {
         let method = |m: &str| seen.iter().find(|v| v["method"] == m).cloned().unwrap();
         assert_eq!(
             method("initialize")["params"]["clientCapabilities"],
-            json!({})
+            json!({"auth": {"terminal": true}})
         );
         assert_eq!(
             method("session/new")["params"]["mcpServers"][0]["name"],

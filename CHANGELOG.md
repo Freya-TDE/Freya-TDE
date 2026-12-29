@@ -33,7 +33,8 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   (`--resume`), so it keeps its context between sessions. Claude Code works with Freya TDE's tools over MCP;
   its own file editing and shell tools are switched off, so every change goes through Freya TDE's permissions
   and previews. Freya TDE stores no login data: it only asks whether `claude` is logged in; "Conversation ▾ →
-  Log in" runs `claude auth login` in a terminal (browser login by the provider). Program from the profile,
+  Log in" runs `claude auth login` in a terminal (browser login by the provider); when `claude` is not logged in,
+  this starts by itself and the message goes back into the input. Program from the profile,
   `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe` or npm's `claude.cmd`).
 - AI agents over the Agent Client Protocol (provider "Agent (ACP)", command line in the profile, e.g.
   `gemini --acp`, `agy acp` (Antigravity), `claude-agent-acp` or `codex-acp`): Freya TDE starts the agent once per conversation, opens
@@ -43,7 +44,9 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   searching and Freya TDE's tools are allowed (recognised by name or server, whatever kind the agent gives
   them), the agent's own editing, deleting, moving and shell tools are refused – changes go through Freya TDE's previews. Gemini CLI connects MCP servers only in folders it trusts
   (its folder trust): trust the project folder in Gemini first. `FREYA_TDE_DEBUG_ACP=1` prints the agent's
-  messages to stderr.
+  messages to stderr. An agent that is not logged in gets its login started right away: in a terminal with the
+  command it names (`agy acp --login`; the subscription for the Claude adapter), else by the agent itself
+  (`authenticate`); ways with billing (API key, console, cloud, gateway) are never chosen automatically.
 
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with
