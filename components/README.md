@@ -17,6 +17,7 @@ Jedes Pack ist ein Ordner mit einer `pack.toml`; Codegen-Templates stehen im Abs
 | `axum` | `Router` | `http.router`; braucht `sqlx.pool` nur, wenn eine Query angehängt ist; lauscht beim Start auf `bind` (`on_start`, `on_error`) |
 | `ws` | `Client`, `Endpoint` | Client (ws://, wss://) braucht `tokio.runtime`; Endpoint hängt sich an einen `http.router` |
 | `http` | `Client`, `Request` | `http.client` (reqwest); Request braucht `http.client`, ist wahlweise Datenquelle (`data.rows`) |
+| `firebird` | `Connection`, `Query` | `firebird.connection` (nur **Firebird 5 und neuer**, Server oder Embedded); Connection braucht `tokio.runtime`, Query braucht `firebird.connection` und ist Datenquelle (`data.rows`) |
 
 ## Ereignisse aus dem Hintergrund / events from the background
 
@@ -112,6 +113,26 @@ Werte werden mit `parse` in den Spaltentyp gewandelt. Allgemein im Pack-Format: 
 Template, das die Spalten aus den Eigenschaften ableitet (gilt, wenn `columns` leer ist).
 *`Client` is a self-reconnecting connection manager; `Read` turns a list, set, sorted set, hash or key pattern into
 rows; its columns follow `kind`.*
+
+## Firebird
+
+Nur **Firebird 5 und neuer**: beim Verbinden prüft das Programm `ENGINE_VERSION`, darunter bricht es mit
+`firebird_version_unsupported` ab. Treiber ist rsfbclient 0.31 (MIT; synchron, die Aufrufe laufen über
+`spawn_blocking` auf Tokio), Pool r2d2_firebird. `Connection` hat zwei Arten (`mode`):
+
+| `mode` | Verbindung / connection | braucht / needs |
+|---|---|---|
+| `Server` | Firebird-Server über das Netz (`host`, `port`, `database` = Alias oder Pfad auf dem Server, `user`, `password`); reiner Rust-Client mit Srp256 und Leitungsverschlüsselung | kein `fbclient` |
+| `Embedded` | die Datenbankdatei (`database`, relativ zum Programmordner) im Programm selbst; `create_if_missing` legt sie an | die Firebird-5-Laufzeit in `<Programm>/firebird` (`fbclient`, `plugins/Engine13`, `firebird.msg`, `intl/`, `tzdata/`; `FREYA_TDE_FIREBIRD` geht vor), `FIREBIRD` wird darauf gesetzt |
+
+Beides ergibt `crate::app::FirebirdPool` mit `query(sql, params)` (Zeilen `rsfbclient::Row`), `execute(sql, params)`
+und `engine_version()`; Parameter mit `?` als `Vec<rsfbclient::SqlType>` (`rsfbclient::IntoParam::into_param(x)`).
+Spalten liest `crate::app::firebird_get::<T>(row, "name")` über den Namen (ohne Groß-/Kleinschreibung – Firebird
+speichert Namen groß). `Query` (Verbindung und SQL) ist Datenquelle für Listen, DataGrid, DataSet und Felder und
+schreibt bearbeitete Zeilen mit `table`/`key` zurück (`UPDATE … ?`, `INSERT`, `DELETE`). Die Laufzeit lädt und
+liefert Freya TDE in einer späteren Etappe selbst mit; bis dahin gehört sie von Hand nach `<Programm>/firebird`.
+*Firebird 5 and newer only: server (pure Rust, no fbclient) or embedded (runtime in `<program>/firebird`), both as
+`FirebirdPool`; `Query` is a data source with write back.*
 
 ## Datenquelle für Listen / data source for lists
 

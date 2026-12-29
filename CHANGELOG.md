@@ -12,6 +12,12 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 ## [Unreleased]
 
 ### Added
+- Firebird pack (`firebird`, **Firebird 5 and newer only**): `Connection` to a server (pure Rust client, no
+  fbclient needed) or an embedded database file (the Firebird 5 runtime in `<program>/firebird`, the file
+  created if missing), checked at connect – older servers are refused with `firebird_version_unsupported`.
+  `Query` is a data source for lists, grids, data sets and bound fields and writes edited rows back (`table`,
+  `key`). Generated code uses `crate::app::FirebirdPool` (`query`, `execute`, `engine_version`) and
+  `firebird_get` (columns by name). Driver rsfbclient 0.31 (MIT) with r2d2_firebird.
 - AI conversations are kept: every AI (profile) has its own conversation per project, stored after every round
   and continued when the project is opened again – the AI goes on with its context. Stored only locally in the
   project in `.freya-tde/`, which carries its own `.gitignore` (`*`), so it is never committed.

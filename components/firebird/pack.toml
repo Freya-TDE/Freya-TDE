@@ -1,0 +1,423 @@
+# Firebird (ab Version 5) – Server und Embedded / Firebird 5 and newer, server and embedded
+[pack]
+name = "firebird"
+version = "0.1.0"
+description = "Firebird 5 and newer: connection (server or embedded) and queries as data source (rsfbclient)"
+authors = ["Dragon Software <info@dragon-software.net>"]
+license = "MIT OR Apache-2.0"
+generated-code-license = "MIT OR Apache-2.0"
+
+# rsfbclient (MIT) mit dem reinen Rust-Client (Server) und dem nachgeladenen
+# fbclient (Embedded); beide Features, weil `FirebirdPool` beide Arten kennt.
+# rsfbclient (MIT): pure Rust client (server) and dynamically loaded fbclient (embedded).
+[[component]]
+name = "Connection"
+category = "Database"
+icon = "database"
+description = "A connection pool to Firebird 5 or newer: a server (pure Rust, no fbclient needed) or an embedded database file (fbclient from <program>/firebird)"
+provides = [{ capability = "firebird.connection", description = "A Firebird connection pool" }]
+requires = [{ capability = "tokio.runtime", description = "Firebird calls run on Tokio's blocking threads" }]
+cargo = [
+    { crate = "rsfbclient", version = "0.31.0", default-features = false, features = ["pure_rust", "dynamic_loading", "chrono"] },
+    { crate = "r2d2_firebird", version = "0.31.0" },
+    { crate = "r2d2", version = "0.8.10" },
+    { crate = "chrono", version = "0.4.45" },
+]
+
+[component.properties.mode]
+type = "enum"
+variants = ["Server", "Embedded"]
+category = "Connection"
+description = "Server: a Firebird server over the network (pure Rust, Srp256, wire encryption). Embedded: the database file is opened in the program itself (fbclient and the engine from <program>/firebird)"
+
+[component.properties.host]
+type = "text"
+default = "localhost"
+category = "Connection"
+description = "Server: host name or address"
+
+[component.properties.port]
+type = "int"
+min = 1
+max = 65535
+default = 3050
+category = "Connection"
+description = "Server: port"
+
+[component.properties.database]
+type = "text"
+required = true
+category = "Connection"
+description = "Server: alias or path on the server. Embedded: the .fdb file (relative paths start at the program's folder)"
+
+[component.properties.user]
+type = "text"
+default = "SYSDBA"
+category = "Connection"
+
+[component.properties.password]
+type = "text"
+category = "Connection"
+description = "Server: password (not needed for embedded)"
+
+[component.properties.create_if_missing]
+type = "bool"
+default = false
+category = "Connection"
+description = "Embedded: create the database file if it does not exist"
+
+[component.properties.max_connections]
+type = "int"
+min = 1
+max = 1000
+default = 5
+category = "Connection"
+
+[component.codegen]
+type = "crate::app::FirebirdPool"
+async = true
+share = "clone"
+init = """
+{%- if props.mode == "Embedded" %}
+crate::app::FirebirdPool::embedded(
+    {{ rust.database }}.to_owned(),
+    {{ rust.user }}.to_owned(),
+    {{ rust.create_if_missing }},
+    {{ rust.max_connections }} as u32,
+)
+.await?
+{%- else %}
+crate::app::FirebirdPool::server(
+    {{ rust.host }}.to_owned(),
+    {{ rust.port }} as u16,
+    {{ rust.database }}.to_owned(),
+    {{ rust.user }}.to_owned(),
+    {{ rust.password }}.to_owned(),
+    {{ rust.max_connections }} as u32,
+)
+.await?
+{%- endif %}
+"""
+# Gemeinsame Hilfen in app.gen.rs: Pool beider Arten, Versionsprüfung, Spalten
+# nach Namen. Kein `{{`/`{%` im Text (MiniJinja). / Shared helpers in app.gen.rs.
+helpers = '''
+/// A Firebird connection pool (pack `firebird`, Firebird 5 and newer).
+/// Calls run on Tokio's blocking threads (rsfbclient is synchronous).
+#[derive(Clone)]
+#[allow(dead_code)]
+pub enum FirebirdPool {
+    /// A Firebird server over the network (pure Rust client).
+    Server(
+        r2d2::Pool<r2d2_firebird::FirebirdConnectionManager<rsfbclient::PureRustConnectionBuilder>>,
+    ),
+    /// An embedded database (fbclient loaded from the runtime folder).
+    Embedded(
+        r2d2::Pool<
+            r2d2_firebird::FirebirdConnectionManager<
+                rsfbclient::NativeConnectionBuilder<rsfbclient::DynLoad, rsfbclient::ConnEmbedded>,
+            >,
+        >,
+    ),
+}
+
+/// Runs `$body` with a pooled connection `$conn` of either kind.
+macro_rules! firebird_with {
+    ($pool:expr, |$conn:ident| $body:expr) => {
+        match $pool {
+            FirebirdPool::Server(pool) => {
+                let mut $conn = pool.get()?;
+                $body
+            }
+            FirebirdPool::Embedded(pool) => {
+                let mut $conn = pool.get()?;
+                $body
+            }
+        }
+    };
+}
+
+#[allow(dead_code)]
+impl FirebirdPool {
+    /// Connects to a Firebird server and checks that it is version 5 or newer.
+    pub async fn server(
+        host: String,
+        port: u16,
+        database: String,
+        user: String,
+        password: String,
+        max_connections: u32,
+    ) -> Result<Self, Error> {
+        tokio::task::spawn_blocking(move || -> Result<Self, Error> {
+            let mut builder = rsfbclient::builder_pure_rust();
+            builder
+                .host(host)
+                .port(port)
+                .db_name(database)
+                .user(user)
+                .pass(password)
+                .charset(rsfbclient::charset::UTF_8);
+            let pool = r2d2::Pool::builder()
+                .max_size(max_connections)
+                .build(r2d2_firebird::FirebirdConnectionManager::new(builder))?;
+            let pool = Self::Server(pool);
+            pool.check_version()?;
+            Ok(pool)
+        })
+        .await?
+    }
+
+    /// Opens an embedded database file (created if missing and `create`)
+    /// with the Firebird runtime of the program (see `firebird_runtime`).
+    pub async fn embedded(
+        database: String,
+        user: String,
+        create: bool,
+        max_connections: u32,
+    ) -> Result<Self, Error> {
+        tokio::task::spawn_blocking(move || -> Result<Self, Error> {
+            let (root, library) = firebird_runtime()?;
+            let database = firebird_database_path(&database);
+            let mut builder = rsfbclient::builder_native()
+                .with_dyn_load(library.display().to_string())
+                .with_embedded();
+            builder
+                .db_name(database.display().to_string())
+                .user(user)
+                .charset(rsfbclient::charset::UTF_8);
+            firebird_set_root(&root);
+            if create && !database.exists() {
+                if let Some(parent) = database.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                drop(builder.create_database()?);
+            }
+            let pool = r2d2::Pool::builder()
+                .max_size(max_connections)
+                .build(r2d2_firebird::FirebirdConnectionManager::new(builder))?;
+            let pool = Self::Embedded(pool);
+            pool.check_version()?;
+            Ok(pool)
+        })
+        .await?
+    }
+
+    /// Runs a query (`?` placeholders) and returns its rows.
+    pub async fn query(
+        &self,
+        sql: impl Into<String>,
+        params: Vec<rsfbclient::SqlType>,
+    ) -> Result<Vec<rsfbclient::Row>, Error> {
+        let (pool, sql) = (self.clone(), sql.into());
+        tokio::task::spawn_blocking(move || -> Result<Vec<rsfbclient::Row>, Error> {
+            Ok(firebird_with!(&pool, |conn| rsfbclient::Queryable::query(
+                &mut *conn, &sql, params
+            )?))
+        })
+        .await?
+    }
+
+    /// Runs a statement (`?` placeholders) and returns the affected rows.
+    pub async fn execute(
+        &self,
+        sql: impl Into<String>,
+        params: Vec<rsfbclient::SqlType>,
+    ) -> Result<usize, Error> {
+        let (pool, sql) = (self.clone(), sql.into());
+        tokio::task::spawn_blocking(move || -> Result<usize, Error> {
+            Ok(firebird_with!(&pool, |conn| rsfbclient::Execute::execute(
+                &mut *conn, &sql, params
+            )?))
+        })
+        .await?
+    }
+
+    /// The engine version (`5.0.4` …).
+    pub fn engine_version(&self) -> Result<String, Error> {
+        let row: Option<(String,)> = firebird_with!(self, |conn| rsfbclient::Queryable::query_first(
+            &mut *conn,
+            "SELECT rdb$get_context('SYSTEM', 'ENGINE_VERSION') FROM rdb$database",
+            ()
+        )?);
+        Ok(row.map(|(v,)| v).unwrap_or_default())
+    }
+
+    /// Firebird 5 or newer, else the error `firebird_version_unsupported`.
+    fn check_version(&self) -> Result<(), Error> {
+        let version = self.engine_version()?;
+        if firebird_major(&version).is_some_and(|major| major >= 5) {
+            Ok(())
+        } else {
+            Err(format!(
+                "firebird_version_unsupported: Firebird {version} – Freya TDE supports Firebird 5 and newer"
+            )
+            .into())
+        }
+    }
+}
+
+/// The major version of an engine version text (`5.0.4` → 5).
+fn firebird_major(version: &str) -> Option<u32> {
+    version.split('.').next()?.trim().parse().ok()
+}
+
+/// The value of a column by name (Firebird names are upper case unless
+/// quoted, so the name is compared ignoring case).
+#[allow(dead_code)]
+pub fn firebird_get<T>(row: &rsfbclient::Row, column: &str) -> Result<T, Error>
+where
+    rsfbclient::Column: rsfbclient::ColumnToVal<T>,
+{
+    let col = row
+        .cols
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(column))
+        .ok_or_else(|| format!("firebird: the query has no column {column}"))?;
+    Ok(rsfbclient::ColumnToVal::to_val(col.clone())?)
+}
+
+/// The Firebird runtime for embedded databases: `FREYA_TDE_FIREBIRD` (tests)
+/// or `<program folder>/firebird`, and its client library there.
+fn firebird_runtime() -> Result<(std::path::PathBuf, std::path::PathBuf), Error> {
+    let root = match std::env::var_os("FREYA_TDE_FIREBIRD") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::env::current_exe()?
+            .parent()
+            .map(|p| p.join("firebird"))
+            .unwrap_or_else(|| std::path::PathBuf::from("firebird")),
+    };
+    let names: &[&str] = if cfg!(windows) {
+        &["fbclient.dll"]
+    } else if cfg!(target_os = "macos") {
+        &["lib/libfbclient.dylib", "libfbclient.dylib"]
+    } else {
+        &["lib/libfbclient.so", "libfbclient.so", "lib/libfbclient.so.2"]
+    };
+    let library = names
+        .iter()
+        .map(|n| root.join(n))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            format!(
+                "firebird_runtime_missing: no Firebird client library in {} (embedded needs the Firebird 5 runtime there)",
+                root.display()
+            )
+        })?;
+    Ok((root, library))
+}
+
+/// Relative database paths start at the program's folder.
+fn firebird_database_path(database: &str) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(database);
+    if path.is_absolute() {
+        return path;
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(&path)))
+        .unwrap_or(path)
+}
+
+/// The engine finds its plugins, messages and time zones through `FIREBIRD`.
+fn firebird_set_root(root: &std::path::Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if std::env::var_os("FIREBIRD").is_none() {
+            // SAFETY: set once, before fbclient is loaded; nothing else in the
+            // program reads or writes FIREBIRD.
+            unsafe { std::env::set_var("FIREBIRD", root) };
+        }
+    });
+}
+'''
+
+[[component]]
+name = "Query"
+category = "Database"
+icon = "table"
+description = "An SQL query on a Firebird connection; data source for lists, grids, data sets and fields"
+provides = ["firebird.query"]
+requires = [{ capability = "firebird.connection", via = "connection" }]
+
+[component.properties.connection]
+type = "reference"
+capability = "firebird.connection"
+category = "Connection"
+
+[component.properties.sql]
+type = "code"
+default = "\"SELECT 1 FROM rdb$database\""
+category = "Query"
+description = "The SQL statement (a Rust string expression; parameters with ?)"
+
+[component.properties.params]
+type = "list"
+item = "code"
+category = "Query"
+description = "Bind parameters for the ? placeholders (Rust expressions)"
+
+# Datenquelle: Zeilen aus `FirebirdPool::query`, Spalten über den Namen.
+# Data source: rows from `FirebirdPool::query`, columns by name.
+[component.data]
+fetch = """
+source.0
+    .query(
+        source.1,
+        vec![
+{%- for p in props.params %}
+            rsfbclient::IntoParam::into_param({{ p }}),
+{%- endfor %}
+        ],
+    )
+    .await?
+"""
+get = "crate::app::firebird_get::<{{ type }}>({{ row }}, {{ column | rust_str }})?"
+# Zurückschreiben bearbeiteter Zeilen (`table`, `key`); Platzhalter `?`.
+# Writing edited rows back when `table` and `key` are set; `?` placeholders.
+update = """
+{%- set sql -%}UPDATE {{ table }} SET {% for c in columns %}{{ c }} = ?{{ ', ' if not loop.last }}{% endfor %} WHERE {% for k in keys %}{{ k }} = ?{{ ' AND ' if not loop.last }}{% endfor %}{%- endset %}
+source.0
+    .execute(
+        {{ sql | rust_str }},
+        vec![
+{%- for c in columns %}
+            rsfbclient::IntoParam::into_param({{ row }}.{{ c }}.clone()),
+{%- endfor %}
+{%- for k in keys %}
+            rsfbclient::IntoParam::into_param({{ old }}.{{ k }}.clone()),
+{%- endfor %}
+        ],
+    )
+    .await?
+"""
+insert = """
+{%- set sql -%}INSERT INTO {{ table }} ({{ columns | join(', ') }}) VALUES ({% for c in columns %}?{{ ', ' if not loop.last }}{% endfor %}){%- endset %}
+source.0
+    .execute(
+        {{ sql | rust_str }},
+        vec![
+{%- for c in columns %}
+            rsfbclient::IntoParam::into_param({{ row }}.{{ c }}.clone()),
+{%- endfor %}
+        ],
+    )
+    .await?
+"""
+delete = """
+{%- set sql -%}DELETE FROM {{ table }} WHERE {% for k in keys %}{{ k }} = ?{{ ' AND ' if not loop.last }}{% endfor %}{%- endset %}
+source.0
+    .execute(
+        {{ sql | rust_str }},
+        vec![
+{%- for k in keys %}
+            rsfbclient::IntoParam::into_param({{ old }}.{{ k }}.clone()),
+{%- endfor %}
+        ],
+    )
+    .await?
+"""
+
+# Verbindung und SQL-Anweisung; Ausführen im Handler bleibt beim Entwickler.
+# Connection and SQL statement; running it in handlers is up to the developer.
+[component.codegen]
+type = "(crate::app::FirebirdPool, &'static str)"
+init = "({{ rust.connection }}, {{ rust.sql }})"
