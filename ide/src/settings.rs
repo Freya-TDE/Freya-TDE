@@ -131,6 +131,10 @@ pub enum AiProvider {
     /// Any service with an OpenAI-compatible interface (llama.cpp server,
     /// vLLM, LocalAI, Jan …); the endpoint (with `/v1`) is required.
     OpenAiCompatible,
+    /// Claude Code, Anthropic's command line tool (`claude`), started by
+    /// Freya TDE; it logs in itself (browser) and uses Freya TDE's tools
+    /// over MCP.
+    ClaudeCode,
 }
 
 /// The wire protocol of a provider.
@@ -146,7 +150,7 @@ pub enum AiProtocol {
 }
 
 impl AiProvider {
-    pub const ALL: [AiProvider; 11] = [
+    pub const ALL: [AiProvider; 12] = [
         AiProvider::Anthropic,
         AiProvider::OpenAi,
         AiProvider::Google,
@@ -158,6 +162,7 @@ impl AiProvider {
         AiProvider::Ollama,
         AiProvider::LmStudio,
         AiProvider::OpenAiCompatible,
+        AiProvider::ClaudeCode,
     ];
 
     pub fn label(self) -> String {
@@ -166,6 +171,7 @@ impl AiProvider {
             AiProvider::Ollama => return format!("Ollama ({})", local()),
             AiProvider::LmStudio => return format!("LM Studio ({})", local()),
             AiProvider::OpenAiCompatible => return crate::tr!("label.openai_compatible"),
+            AiProvider::ClaudeCode => return crate::tr!("label.claude_code"),
             _ => {}
         }
         match self {
@@ -177,9 +183,10 @@ impl AiProvider {
             AiProvider::DeepSeek => "DeepSeek",
             AiProvider::Groq => "Groq",
             AiProvider::OpenRouter => "OpenRouter",
-            AiProvider::Ollama | AiProvider::LmStudio | AiProvider::OpenAiCompatible => {
-                unreachable!()
-            }
+            AiProvider::Ollama
+            | AiProvider::LmStudio
+            | AiProvider::OpenAiCompatible
+            | AiProvider::ClaudeCode => unreachable!(),
         }
         .to_owned()
     }
@@ -197,8 +204,15 @@ impl AiProvider {
             AiProvider::OpenRouter => Some("https://openrouter.ai/api/v1"),
             AiProvider::Ollama => Some("http://localhost:11434"),
             AiProvider::LmStudio => Some("http://localhost:1234/v1"),
-            AiProvider::OpenAiCompatible => None,
+            AiProvider::OpenAiCompatible | AiProvider::ClaudeCode => None,
         }
+    }
+
+    /// An AI command line tool started by Freya TDE ([`crate::ai::cli`]):
+    /// no HTTP, no key; it logs in itself. The profile's "endpoint" is the
+    /// program (empty = `claude` in the `PATH`).
+    pub fn is_cli(self) -> bool {
+        self == AiProvider::ClaudeCode
     }
 
     /// The usual context size of the provider's models in tokens (a
@@ -206,7 +220,7 @@ impl AiProvider {
     /// run with a small context unless configured otherwise.
     pub fn default_context(self) -> u32 {
         match self {
-            AiProvider::Anthropic => 200_000,
+            AiProvider::Anthropic | AiProvider::ClaudeCode => 200_000,
             AiProvider::Google => 1_000_000,
             AiProvider::OpenAi
             | AiProvider::Xai
@@ -222,7 +236,7 @@ impl AiProvider {
     /// Does the service need an API key? (Local servers do not; a key
     /// given anyway is sent.)
     pub fn needs_key(self) -> bool {
-        !self.is_local()
+        !self.is_local() && !self.is_cli()
     }
 
     /// Runs on the developer's machine or in the local network.
@@ -581,7 +595,7 @@ impl Settings {
                     tr!("settings.msg.profile_twice", name = p.name),
                 );
             }
-            if p.effective_endpoint().is_none() {
+            if p.effective_endpoint().is_none() && !p.provider.is_cli() {
                 issue(
                     codes::ENDPOINT_MISSING,
                     tr!("settings.msg.no_endpoint", name = p.name),

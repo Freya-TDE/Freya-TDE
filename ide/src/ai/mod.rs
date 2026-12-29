@@ -32,6 +32,7 @@
 //! ```
 
 mod anthropic;
+pub mod cli;
 mod client;
 pub mod conversation;
 mod gemini;
@@ -93,6 +94,14 @@ pub mod codes {
     pub const HISTORY_NOT_FOUND: &str = "history_not_found";
     /// The conversation changed while it was summarised (summary dropped).
     pub const COMPACTION_STALE: &str = "compaction_stale";
+    /// The AI command line tool is not installed (or not found).
+    pub const CLI_MISSING: &str = "cli_missing";
+    /// The AI command line tool failed (or answered something unexpected).
+    pub const CLI_FAILED: &str = "cli_failed";
+    /// The AI command line tool is not logged in.
+    pub const CLI_NOT_LOGGED_IN: &str = "cli_not_logged_in";
+    /// A command line profile has no HTTP client (it runs the tool).
+    pub const CLI_PROFILE: &str = "cli_profile";
 }
 
 /// An error of the AI integration with a stable `code`.

@@ -125,6 +125,7 @@ done = "{tool}: fertig."
 failed = "{tool}: fehlgeschlagen (Ausgabe)."
 
 [settings]
+cli_program = "Programm (leer = claude im PATH); Anmeldung über die Kommandozeile selbst"
 context_tip = "Wie viele Token Kontext das Modell nimmt; lange Gespräche werden vorher zusammengefasst. Leer = übliche Größe des Anbieters"
 context_placeholder = "Kontext: {tokens}"
 tab_ai = "KI"
@@ -184,6 +185,7 @@ models_error = "Modelle abrufen: {detail} ({code})"
 name_rejected = "Name nicht übernommen: {detail}"
 
 [label]
+claude_code = "Claude Code (Kommandozeile)"
 system = "System"
 theme_light = "Hell"
 theme_dark = "Dunkel"
@@ -726,6 +728,7 @@ logpoint = "Logpoint …"
 run_to = "Bis hier ausführen"
 
 [menu.ai]
+login = "Anmelden (Kommandozeile) …"
 compact = "Jetzt zusammenfassen"
 send = "Senden"
 cancel = "Abbrechen"
@@ -736,6 +739,11 @@ accept_all = "Alle Vorschläge übernehmen"
 skills = "Projekt-Skills freigeben …"
 
 [ai]
+cli_running = "{program} arbeitet …"
+cli_save_first = "Erst das Projekt speichern: die Kommandozeile arbeitet im Projektordner."
+cli_not_logged_in = "{program} ist nicht angemeldet."
+cli_login_needed = "Nicht angemeldet: Gespräch ▾ → Anmelden"
+cli_login_started = "Anmeldung im Terminal gestartet; danach erneut senden."
 compacted = "Ältere {messages} Nachrichten zusammengefasst"
 compacting = "Fasse ältere {messages} Nachrichten zusammen …"
 nothing_to_compact = "Noch nichts zum Zusammenfassen."

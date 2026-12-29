@@ -1900,6 +1900,99 @@ fn main() {
         passed += 1;
     }
 
+    // Claude Code als Anbieter: eine Ersatz-Kommandozeile spielt Login-Prüfung
+    // und Ereignisstrom; die Sitzung wird gespeichert und fortgesetzt.
+    #[cfg(unix)]
+    {
+        use freya_tde::settings::{AiProfile, AiProvider, SettingsEdit};
+        use std::os::unix::fs::PermissionsExt;
+        let ide = freya_tde::Ide::start(None);
+        let parent = home.join("cli");
+        std::fs::create_dir_all(&parent).unwrap();
+        let fake = parent.join("fake-claude");
+        let logged_out = parent.join("logged-out");
+        std::fs::write(
+            &fake,
+            format!(
+                r#"#!/bin/sh
+if [ "$1" = auth ]; then
+  if [ -e "{out}" ]; then echo '{{"loggedIn": false}}'; else echo '{{"loggedIn": true, "authMethod": "claude.ai", "email": "x@y"}}'; fi
+  exit 0
+fi
+prompt=$(cat)
+resume=none
+while [ $# -gt 0 ]; do [ "$1" = --resume ] && resume=$2; shift; done
+mcp=no; [ -n "$FREYA_TDE_MCP" ] && mcp=yes
+echo '{{"type":"system","subtype":"init","session_id":"s-fake","tools":[]}}'
+echo '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"Read","input":{{"path":"src/main.rs"}}}}]}}}}'
+printf '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Echo: %s (resume %s, mcp %s)"}}]}}}}\n' "$prompt" "$resume" "$mcp"
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-fake","usage":{{"input_tokens":3,"output_tokens":4}}}}'
+"#,
+                out = logged_out.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut edit = SettingsEdit::new(&ide.settings());
+        for old in ide.settings().ai.profiles.iter().map(|p| p.name.clone()) {
+            edit.remove(&old);
+        }
+        let mut p = AiProfile::new("Claude Code", AiProvider::ClaudeCode);
+        p.endpoint = Some(fake.display().to_string());
+        edit.settings.ai.profiles.push(p);
+        edit.settings.ai.show_on_new_project = false;
+        ide.update_settings(&edit).unwrap();
+        let created = ide
+            .create_project(&freya_tde::wizard::NewProject::program(
+                "clitest", &parent, "none",
+            ))
+            .unwrap();
+        ide.show_ai();
+        ide.ai_send("Hallo").unwrap();
+        assert!(
+            pump_until(20, || ide.ai_transcript().contains("KI: Echo:")),
+            "{}",
+            ide.ai_transcript()
+        );
+        let transcript = ide.ai_transcript();
+        assert!(
+            transcript.contains("KI: Echo: Hallo (resume none, mcp yes)"),
+            "{transcript}"
+        );
+        assert!(transcript.contains("· Read src/main.rs"), "{transcript}");
+        assert!(pump_until(5, || !ide.ai_busy()));
+        let dir = created.ptdr.parent().unwrap().to_path_buf();
+        let saved = freya_tde::ai::History::new(&dir)
+            .load("Claude Code")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.cli_session.as_deref(), Some("s-fake"));
+        assert!(
+            saved.messages.is_empty(),
+            "den Verlauf hält die Kommandozeile"
+        );
+        ide.ai_send("Weiter").unwrap();
+        assert!(
+            pump_until(20, || ide
+                .ai_transcript()
+                .contains("Echo: Weiter (resume s-fake")),
+            "{}",
+            ide.ai_transcript()
+        );
+        assert!(pump_until(5, || !ide.ai_busy()));
+        // Nicht angemeldet: klare Meldung, nichts gestartet.
+        std::fs::write(&logged_out, "").unwrap();
+        ide.ai_send("Noch etwas").unwrap();
+        assert!(
+            pump_until(20, || ide.ai_transcript().contains("cli_not_logged_in")),
+            "{}",
+            ide.ai_transcript()
+        );
+        assert!(!ide.ai_transcript().contains("Echo: Noch etwas"));
+        println!("test claude code cli ... ok");
+        passed += 1;
+    }
+
     Application::process_events();
     let _ = std::fs::remove_dir_all(&home);
     println!("\ntest result: ok. {passed} passed");

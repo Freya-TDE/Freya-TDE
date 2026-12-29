@@ -491,7 +491,14 @@ impl SettingsWindow {
                 || tr!("settings.address_required"),
                 |e| tr!("settings.address_empty", address = e),
             );
+        let endpoint = if p.as_ref().is_some_and(|p| p.provider.is_cli()) {
+            tr!("settings.cli_program")
+        } else {
+            endpoint
+        };
         self.endpoint.set_placeholder(&endpoint);
+        let cli = p.as_ref().is_some_and(|p| p.provider.is_cli());
+        self.key.widget().set_enabled(p.is_some() && !cli);
         self.context.set_placeholder(&tr!(
             "settings.context_placeholder",
             tokens = p.as_ref().map_or(0, |p| p.provider.default_context())
@@ -698,6 +705,17 @@ impl Ide {
             .client(&p.name, self.secrets.borrow().as_ref());
         let request = w.models_request.get() + 1;
         w.models_request.set(request);
+        // Claude Code nimmt Kurznamen (oder volle Modellnamen).
+        if p.provider.is_cli() {
+            let models = ["opus", "sonnet", "haiku"]
+                .map(|id| ModelInfo {
+                    id: id.to_owned(),
+                    name: None,
+                })
+                .to_vec();
+            self.settings_models_done(request, Ok(models));
+            return;
+        }
         match client {
             Ok(client) => {
                 *w.models_notice.borrow_mut() =

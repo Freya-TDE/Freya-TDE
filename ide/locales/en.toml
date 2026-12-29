@@ -125,6 +125,7 @@ done = "{tool}: done."
 failed = "{tool}: failed (Output)."
 
 [settings]
+cli_program = "Program (empty = claude in the PATH); it logs in itself"
 context_tip = "How many tokens of context the model takes; long conversations are summarised before. Empty = the provider's usual size"
 context_placeholder = "Context: {tokens}"
 tab_ai = "AI"
@@ -184,6 +185,7 @@ models_error = "Fetching models: {detail} ({code})"
 name_rejected = "Name not taken: {detail}"
 
 [label]
+claude_code = "Claude Code (command line)"
 system = "System"
 theme_light = "Light"
 theme_dark = "Dark"
@@ -726,6 +728,7 @@ logpoint = "Logpoint …"
 run_to = "Run to Here"
 
 [menu.ai]
+login = "Log in (command line) …"
 compact = "Summarise now"
 send = "Send"
 cancel = "Cancel"
@@ -736,6 +739,11 @@ accept_all = "Accept All Proposals"
 skills = "Approve Project Skills …"
 
 [ai]
+cli_running = "{program} is working …"
+cli_save_first = "Save the project first: the command line tool works in the project folder."
+cli_not_logged_in = "{program} is not logged in."
+cli_login_needed = "Not logged in: Conversation ▾ → Log in"
+cli_login_started = "Login started in the terminal; send again afterwards."
 compacted = "Summarised the older {messages} messages"
 compacting = "Summarising the older {messages} messages …"
 nothing_to_compact = "Nothing to summarise yet."

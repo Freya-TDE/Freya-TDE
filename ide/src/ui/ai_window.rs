@@ -22,6 +22,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use rncl::prelude::*;
 use ruf::dialog;
@@ -58,6 +59,10 @@ pub enum AiDone {
     ),
     /// "Abrufen" in the settings window answered (request number, models).
     Models(u64, Result<Vec<ModelInfo>, AiError>),
+    /// An AI command line tool reported something (generation, event).
+    Cli(String, u64, ai::cli::CliEvent),
+    /// The command line tool ended (generation, error).
+    CliEnd(String, u64, Result<(), AiError>),
 }
 
 const M: i32 = 6;
@@ -88,6 +93,11 @@ struct Chat {
     mcp_waiting: Vec<McpWaiting>,
     /// The stored file could not be read: never overwrite it.
     unreadable: bool,
+    /// The running command line tool (to cancel it).
+    cli_child: Option<Arc<Mutex<Option<std::process::Child>>>>,
+    /// Context handed over from another AI, sent with the next message to
+    /// a command line tool.
+    handed_context: Option<String>,
 }
 
 /// A change asked for over MCP that waits for the developer.
@@ -752,15 +762,18 @@ impl Ide {
         if let Some(history) = self.ai_history() {
             match history.load(profile) {
                 Ok(Some(saved)) => {
-                    let mut conversation = Conversation::restore(
-                        String::new(),
-                        self.ai_permission(),
-                        saved.messages.clone(),
-                        saved.usage,
-                    );
-                    conversation.defer_runs = true;
-                    chat.shown_events = conversation.events().len();
-                    chat.conversation = Some(conversation);
+                    // Eine Kommandozeile hält ihren Verlauf selbst (Sitzung).
+                    if !self.ai_is_cli(profile) {
+                        let mut conversation = Conversation::restore(
+                            String::new(),
+                            self.ai_permission(),
+                            saved.messages.clone(),
+                            saved.usage,
+                        );
+                        conversation.defer_runs = true;
+                        chat.shown_events = conversation.events().len();
+                        chat.conversation = Some(conversation);
+                    }
                     chat.transcript = saved.transcript.clone();
                     chat.status = tr!("ai.resumed", date = history::format_time(saved.updated));
                     chat.saved = Some(saved);
@@ -861,6 +874,13 @@ impl Ide {
             if c.unreadable {
                 return None;
             }
+            if c.conversation.is_none()
+                && let Some(saved) = c.saved.as_mut()
+                && saved.cli_session.is_some()
+            {
+                saved.transcript = c.transcript.clone();
+                return Some(saved.clone());
+            }
             let conversation = c.conversation.as_ref()?;
             let saved = c
                 .saved
@@ -922,11 +942,18 @@ impl Ide {
             if !c.idle() {
                 return Err(tr!("ai.busy"));
             }
-            let conversation = c
-                .conversation
-                .as_ref()
-                .ok_or_else(|| tr!("ai.no_conversation"))?;
-            Ok((conversation.history().to_vec(), c.transcript.clone()))
+            match c.conversation.as_ref() {
+                Some(conversation) => Ok((conversation.history().to_vec(), c.transcript.clone())),
+                // Kommandozeile: ihr Verlauf liegt bei ihr, übergeben wird der Fenstertext.
+                None if !c.transcript.trim().is_empty() => Ok((
+                    vec![
+                        ai::Message::user(handed_context(&source, &c.transcript)),
+                        ai::Message::assistant("Understood – I go on from there."),
+                    ],
+                    c.transcript.clone(),
+                )),
+                None => Err(tr!("ai.no_conversation")),
+            }
         })?;
         if !self.ai_chat(target, |c| c.idle()) {
             return Err(tr!("ai.busy"));
@@ -948,9 +975,23 @@ impl Ide {
             .ai_chat(&source, |c| c.saved.as_ref().map(|s| s.title.clone()))
             .unwrap_or_default();
         let note = tr!("ai.handed_over", from = source.as_str());
+        let cli = self.ai_is_cli(target);
+        let handed = cli.then(|| {
+            conversation
+                .history()
+                .iter()
+                .map(|m| match m.role {
+                    ai::Role::User => format!("Developer: {}", m.text()),
+                    ai::Role::Assistant => format!("Assistant: {}", m.text()),
+                })
+                .filter(|l| !l.trim_end().ends_with(':'))
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        });
         let chat = Chat {
             shown_events: conversation.events().len(),
-            conversation: Some(conversation),
+            handed_context: handed.map(|t| handed_context(&source, &t)),
+            conversation: (!cli).then_some(conversation),
             saved: Some(saved),
             transcript: if transcript.is_empty() {
                 note.clone()
@@ -1046,6 +1087,11 @@ impl Ide {
         } else {
             menu.disabled_item("ai.compact", &tr!("menu.ai.compact"))
         };
+        let menu = if current.as_deref().is_some_and(|p| self.ai_is_cli(p)) {
+            menu.item("ai.login", &tr!("menu.ai.login"), None)
+        } else {
+            menu
+        };
         {
             let mut state = self.ai_window.state.borrow_mut();
             state.archived = archived;
@@ -1072,6 +1118,9 @@ impl Ide {
             }
             Ok(())
         })?;
+        if self.ai_is_cli(&profile) {
+            return self.ai_cli_send(&profile, text);
+        }
         let client = self.ai_client_for(&profile)?;
         let permission = self.ai_permission();
         self.ai_chat(&profile, |c| {
@@ -1331,8 +1380,171 @@ impl Ide {
                 }
                 self.ai_window.refresh(self);
             }
+            AiDone::Cli(profile, generation, event) => {
+                if self.ai_current_request(&profile, generation) {
+                    self.ai_cli_event(&profile, event);
+                }
+            }
+            AiDone::CliEnd(profile, generation, result) => {
+                if !self.ai_current_request(&profile, generation) {
+                    return;
+                }
+                self.ai_chat(&profile, |c| {
+                    c.busy = false;
+                    c.cli_child = None;
+                });
+                if let Err(e) = result {
+                    self.ai_log(&profile, &format!("Fehler: {} ({})", e.detail, e.code));
+                    let status = if e.code == ai::codes::CLI_NOT_LOGGED_IN {
+                        tr!("ai.cli_login_needed")
+                    } else {
+                        String::new()
+                    };
+                    self.ai_set_status(&profile, &status);
+                }
+                self.ai_save(&profile);
+                self.ai_window.refresh(self);
+            }
             AiDone::Models(request, result) => self.settings_models_done(request, result),
         }
+    }
+
+    /// Is `profile` an AI command line tool (Claude Code)?
+    fn ai_is_cli(&self, profile: &str) -> bool {
+        self.settings
+            .borrow()
+            .ai
+            .profile(profile)
+            .is_some_and(|p| p.provider.is_cli())
+    }
+
+    /// Sends a message to an AI command line tool: checks the login, runs
+    /// it in print mode (session continued) and reads its events in the
+    /// background. Its tool calls come back over MCP.
+    fn ai_cli_send(&self, profile: &str, text: &str) -> Result<(), String> {
+        let Some(sender) = self.ai_results.borrow().clone() else {
+            return Err(tr!("ai.no_conversation"));
+        };
+        let dir = self
+            .ai_window
+            .state
+            .borrow()
+            .project_dir
+            .clone()
+            .ok_or_else(|| tr!("ai.cli_save_first"))?;
+        let Some(settings_profile) = self.settings.borrow().ai.profile(profile).cloned() else {
+            return Err(tr!("ai.no_profile"));
+        };
+        let program = ai::cli::program(&settings_profile);
+        let helper = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mcp_env = self.mcp_server().map(|s| s.env_value(Some(profile)));
+        let (session, prompt, generation, child_slot) = self.ai_chat(profile, |c| {
+            let saved = c
+                .saved
+                .get_or_insert_with(|| SavedConversation::new(profile));
+            if saved.title.is_empty() {
+                saved.title = history::title_of(text);
+            }
+            let prompt = match c.handed_context.take() {
+                Some(context) => format!(
+                    "{context}
+
+{text}"
+                ),
+                None => text.to_owned(),
+            };
+            c.busy = true;
+            c.generation += 1;
+            let slot = Arc::new(Mutex::new(None));
+            c.cli_child = Some(slot.clone());
+            (saved.cli_session.clone(), prompt, c.generation, slot)
+        });
+        self.ai_log(profile, &format!("Du: {text}"));
+        self.ai_window.input.set_text("");
+        self.ai_set_status(profile, &tr!("ai.cli_running", program = program.display()));
+        self.ai_window.refresh(self);
+        let request = ai::cli::CliRequest {
+            program: program.clone(),
+            dir,
+            session,
+            model: settings_profile.model.clone(),
+            mcp_helper: helper,
+            mcp_env,
+        };
+        let profile = profile.to_owned();
+        std::thread::spawn(move || {
+            let result = run_cli(&request, &prompt, &child_slot, &mut |event| {
+                sender.send(AiDone::Cli(profile.clone(), generation, event));
+            });
+            sender.send(AiDone::CliEnd(profile, generation, result));
+        });
+        Ok(())
+    }
+
+    /// Shows what the command line tool reported.
+    fn ai_cli_event(&self, profile: &str, event: ai::cli::CliEvent) {
+        use ai::cli::CliEvent;
+        match event {
+            CliEvent::Session(id) => {
+                let changed = self.ai_chat(profile, |c| {
+                    let saved = c
+                        .saved
+                        .get_or_insert_with(|| SavedConversation::new(profile));
+                    let changed = saved.cli_session.as_deref() != Some(id.as_str());
+                    saved.cli_session = Some(id);
+                    changed
+                });
+                if changed {
+                    self.ai_save(profile);
+                }
+            }
+            CliEvent::Text(text) => self.ai_log(profile, &format!("KI: {}", text.trim())),
+            // Freyas eigene Werkzeuge meldet der MCP-Server selbst.
+            CliEvent::Tool { name, input } if !name.starts_with(ai::cli::FREYA_TOOLS) => {
+                self.ai_log(profile, &format!("  · {}", brief(&name, &input)));
+            }
+            CliEvent::Tool { .. } => {}
+            CliEvent::Result {
+                text,
+                is_error,
+                input_tokens,
+                output_tokens,
+            } => {
+                if is_error {
+                    self.ai_log(profile, &format!("Fehler: {}", text.trim()));
+                    self.ai_set_status(profile, "");
+                } else {
+                    self.ai_set_status(
+                        profile,
+                        &tr!("ai.done", input = input_tokens, output = output_tokens),
+                    );
+                }
+                self.ai_save(profile);
+            }
+        }
+    }
+
+    /// "Gespräch ▾ → Anmelden": the command line tool logs in in a
+    /// terminal of Freya TDE (it opens the browser; Freya TDE stores
+    /// nothing).
+    pub fn ai_cli_login(&self) {
+        let Some(profile) = self.ai_profile() else {
+            return;
+        };
+        let Some(p) = self.settings.borrow().ai.profile(&profile).cloned() else {
+            return;
+        };
+        let command = ai::cli::login_command(&ai::cli::program(&p));
+        self.new_terminal();
+        if let Some(view) = self.panel.terminals.active()
+            && let Some(terminal) = view.terminal().as_ref()
+        {
+            terminal.write_text(&format!(
+                "{command}
+"
+            ));
+        }
+        self.ai_set_status(&profile, &tr!("ai.cli_login_started"));
     }
 
     /// Runs `f` with the conversation of `profile` and the IDE's workspace,
@@ -1707,6 +1919,12 @@ impl Ide {
             c.busy = false;
             let had = !c.decisions.is_empty() || !c.mcp_waiting.is_empty();
             c.decisions.clear();
+            if let Some(child) = c.cli_child.take()
+                && let Ok(mut child) = child.lock()
+                && let Some(child) = child.as_mut()
+            {
+                let _ = child.kill();
+            }
             for w in c.mcp_waiting.drain(..) {
                 let _ = w.reply.send(Err(tr!("ai.aborted")));
             }
@@ -1928,6 +2146,7 @@ Die KI folgt ihren Anweisungen. Nur freigeben, wenn du ihnen vertraust:\n\n{}",
             }
             "ai.cancel" => self.ai_cancel(),
             "ai.new" => self.ai_new_conversation(),
+            "ai.login" => self.ai_cli_login(),
             "ai.compact" => {
                 if let Err(e) = self.ai_compact_now() {
                     self.ai_window.status.set_text(&e);
@@ -1939,6 +2158,82 @@ Die KI folgt ihren Anweisungen. Nur freigeben, wenn du ihnen vertraust:\n\n{}",
             "ai.skills" => self.ai_approve_skills(true),
             _ => {}
         }
+    }
+}
+
+/// The context of another AI's conversation for the next message.
+fn handed_context(from: &str, transcript: &str) -> String {
+    format!(
+        "Context: the developer worked with another AI ({from}) before; its conversation so far:
+
+{transcript}
+
+(End of the earlier conversation.)"
+    )
+}
+
+/// Runs the command line tool for one message (worker thread): login
+/// check, then the tool with the message on stdin; events go to `event`.
+fn run_cli(
+    request: &ai::cli::CliRequest,
+    prompt: &str,
+    slot: &Mutex<Option<std::process::Child>>,
+    event: &mut dyn FnMut(ai::cli::CliEvent),
+) -> Result<(), AiError> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let status = ai::cli::login_status(&request.program)?;
+    if !status.logged_in {
+        return Err(AiError::new(
+            ai::codes::CLI_NOT_LOGGED_IN,
+            tr!("ai.cli_not_logged_in", program = request.program.display()),
+        ));
+    }
+    let mut child = request
+        .command()
+        .spawn()
+        .map_err(|e| ai::cli::start_error(&request.program, &e))?;
+    let mut stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    *slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(child);
+    if let Some(stdin) = stdin.as_mut() {
+        let _ = stdin.write_all(prompt.as_bytes());
+    }
+    drop(stdin);
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_string(&mut text);
+        }
+        text
+    });
+    let mut finished = false;
+    if let Some(stdout) = stdout {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            for e in ai::cli::parse_line(&line) {
+                finished |= matches!(e, ai::cli::CliEvent::Result { .. });
+                event(e);
+            }
+        }
+    }
+    let exit = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .map(|mut c| c.wait());
+    let errors = errors.join().unwrap_or_default();
+    match exit {
+        Some(Ok(status)) if !status.success() && !finished => Err(AiError::new(
+            ai::codes::CLI_FAILED,
+            format!(
+                "{} ({status}): {}",
+                request.program.display(),
+                errors.trim().lines().last().unwrap_or_default()
+            ),
+        )),
+        _ => Ok(()),
     }
 }
 

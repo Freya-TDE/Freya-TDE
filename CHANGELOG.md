@@ -27,6 +27,13 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   previews and undo – changes wait for approval in the AI window, marked with the client's name. Register it
   with `claude mcp add freya -- freya-tde --mcp`; the helper finds the running Freya TDE of the project
   through `.freya-tde/mcp.json` (127.0.0.1 with a random token, owner only, never committed).
+- Claude Code as an AI in the AI window (provider "Claude Code (command line)"): Freya TDE runs `claude` for every
+  message in the project folder and shows its answers; its session is stored in the project and continued
+  (`--resume`), so it keeps its context between sessions. Claude Code works with Freya TDE's tools over MCP;
+  its own file editing and shell tools are switched off, so every change goes through Freya TDE's permissions
+  and previews. Freya TDE stores no login data: it only asks whether `claude` is logged in; "Conversation ▾ →
+  Log in" runs `claude auth login` in a terminal (browser login by the provider). Program from the profile,
+  `FREYA_TDE_CLAUDE` or the `PATH` (Windows: `claude.exe` or npm's `claude.cmd`).
 
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with

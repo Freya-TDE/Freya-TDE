@@ -39,6 +39,15 @@ impl Client {
     /// A client for `profile` with the API key `key` (see
     /// [`Client::from_settings`] to take it from the keyring).
     pub fn new(profile: &AiProfile, key: Option<String>) -> Result<Self, AiError> {
+        if profile.provider.is_cli() {
+            return Err(AiError::new(
+                codes::CLI_PROFILE,
+                format!(
+                    "{}: a command line tool, started by the AI window (crate::ai::cli)",
+                    profile.name
+                ),
+            ));
+        }
         let endpoint = profile
             .effective_endpoint()
             .ok_or_else(|| {
@@ -638,13 +647,20 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             .chat(&ChatRequest::new(vec![Message::user("x")]))
             .unwrap_err();
         assert_eq!(e.code, codes::MODEL_MISSING);
-        // Jeder Anbieter hat ein Protokoll und, außer dem eigenen Server, eine Adresse.
+        // Jeder Anbieter hat ein Protokoll und, außer dem eigenen Server und
+        // der Kommandozeile, eine Adresse.
         for provider in AiProvider::ALL {
             let _ = provider.protocol();
             assert_eq!(
                 provider.default_endpoint().is_none(),
-                provider == AiProvider::OpenAiCompatible
+                provider == AiProvider::OpenAiCompatible || provider.is_cli()
             );
         }
+        // Eine Kommandozeile bekommt keinen HTTP-Client.
+        let cli = AiProfile::new("cc", AiProvider::ClaudeCode);
+        assert_eq!(
+            Client::new(&cli, None).unwrap_err().code,
+            codes::CLI_PROFILE
+        );
     }
 }
