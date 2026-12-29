@@ -255,6 +255,12 @@ pub struct Ide {
     /// Window "KI" and the results of its background work.
     ai_window: ai_window::AiWindow,
     ai_results: RefCell<Option<GuiSender<ai_window::AiDone>>>,
+    /// Freya TDE as MCP server for AI command line tools, and the project
+    /// folder its endpoint file is in.
+    mcp: RefCell<Option<crate::mcp::McpServer>>,
+    mcp_published: RefCell<Option<PathBuf>>,
+    /// Counts tool calls over MCP (call ids).
+    mcp_calls: Cell<u64>,
     /// Panes docked as tabs into another window (`pane → host`).
     docked: RefCell<std::collections::BTreeMap<String, String>>,
     /// Code completion (Ctrl+Shift+C): request, file and cursor.
@@ -366,6 +372,9 @@ impl Ide {
             tool_results: RefCell::new(None),
             ai_window: ai_window::AiWindow::build(),
             ai_results: RefCell::new(None),
+            mcp: RefCell::new(None),
+            mcp_published: RefCell::new(None),
+            mcp_calls: Cell::new(0),
         });
         let weak = Rc::downgrade(&ide);
         *ide.ai_results.borrow_mut() = Some(GuiSender::new(move |done| {
@@ -373,6 +382,18 @@ impl Ide {
                 ide.ai_done(done);
             }
         }));
+        let weak = Rc::downgrade(&ide);
+        let mcp = GuiSender::new(move |request| {
+            if let Some(ide) = weak.upgrade() {
+                ide.mcp_request(request);
+            }
+        });
+        match crate::mcp::McpServer::start(std::sync::Arc::new(move |r| {
+            mcp.send(r);
+        })) {
+            Ok(server) => *ide.mcp.borrow_mut() = Some(server),
+            Err(e) => eprintln!("freya-tde: MCP server not started: {e}"),
+        }
         let weak = Rc::downgrade(&ide);
         *ide.build_results.borrow_mut() = Some(GuiSender::new(move |report| {
             if let Some(ide) = weak.upgrade() {
@@ -1749,6 +1770,7 @@ impl Ide {
         self.designer.refresh(self);
         self.structure.refresh(self);
         if changes.model {
+            self.mcp_publish();
             self.refresh_problems();
             self.git_refresh(false);
             self.project.refresh(self);
@@ -1761,6 +1783,37 @@ impl Ide {
             self.ai_window.refresh(self);
         }
         self.refreshing.set(false);
+    }
+
+    /// Keeps `.freya-tde/mcp.json` in the folder of the open (saved)
+    /// project, so `freya-tde --mcp` started there finds this Freya TDE.
+    fn mcp_publish(&self) {
+        let Some(server) = self.mcp.borrow().clone() else {
+            return;
+        };
+        let dir = self
+            .path
+            .borrow()
+            .as_ref()
+            .and(self.session().project_dir());
+        if *self.mcp_published.borrow() == dir {
+            return;
+        }
+        if let Some(old) = self.mcp_published.borrow().as_ref() {
+            server.unpublish(old);
+        }
+        if let Some(dir) = &dir
+            && let Err(e) = server.publish(dir)
+        {
+            self.set_status(&format!("{} ({})", e.detail, e.code));
+        }
+        *self.mcp_published.borrow_mut() = dir;
+    }
+
+    /// The MCP server of this Freya TDE (programs it starts get
+    /// [`crate::mcp::ENV`]).
+    pub fn mcp_server(&self) -> Option<crate::mcp::McpServer> {
+        self.mcp.borrow().clone()
     }
 
     pub fn is_refreshing(&self) -> bool {

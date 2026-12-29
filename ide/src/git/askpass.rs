@@ -38,7 +38,7 @@ impl std::fmt::Debug for Askpass {
     }
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     use std::hash::{BuildHasher, Hasher};
     (0..4)
         .map(|i| {

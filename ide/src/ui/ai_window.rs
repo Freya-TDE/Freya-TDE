@@ -34,6 +34,7 @@ use crate::ai::{
     SkillTable, Turn, Workspace,
 };
 use crate::desktop::window;
+use crate::mcp::{Caller, McpRequest};
 use crate::session::{Changes, Session};
 use crate::settings::{AiPermission, AiProfile, Settings};
 
@@ -82,13 +83,39 @@ struct Chat {
     shown_events: usize,
     /// The waiting proposals with the developer's decision so far.
     decisions: Vec<(Proposal, Option<bool>)>,
+    /// Changes asked for over MCP (AI command line tools), waiting for
+    /// approval; decided one by one.
+    mcp_waiting: Vec<McpWaiting>,
     /// The stored file could not be read: never overwrite it.
     unreadable: bool,
 }
 
+/// A change asked for over MCP that waits for the developer.
+struct McpWaiting {
+    proposal: Proposal,
+    /// Who asked (`claude-code` …).
+    client: String,
+    reply: std::sync::mpsc::Sender<Result<String, String>>,
+}
+
+/// Conversation that shows MCP calls when no AI profile is set up.
+const MCP_CHAT: &str = "(MCP)";
+
 impl Chat {
     fn idle(&self) -> bool {
-        !self.busy && self.decisions.is_empty()
+        !self.busy && self.decisions.is_empty() && self.mcp_waiting.is_empty()
+    }
+
+    /// What waits for a decision: the conversation's proposals, then the
+    /// MCP ones (marked with their client).
+    fn waiting(&self) -> Vec<(Proposal, Option<bool>)> {
+        let mut list = self.decisions.clone();
+        list.extend(self.mcp_waiting.iter().map(|w| {
+            let mut p = w.proposal.clone();
+            p.summary = format!("[{}] {}", w.client, p.summary);
+            (p, None)
+        }));
+        list
     }
 }
 
@@ -120,8 +147,8 @@ impl AiState {
         self.visible.as_ref().and_then(|p| self.chats.get(p))
     }
 
-    fn decisions(&self) -> &[(Proposal, Option<bool>)] {
-        self.current().map_or(&[], |c| c.decisions.as_slice())
+    fn decisions(&self) -> Vec<(Proposal, Option<bool>)> {
+        self.current().map(Chat::waiting).unwrap_or_default()
     }
 }
 
@@ -383,7 +410,7 @@ impl AiWindow {
                     if current.as_deref() != Some(p.name.as_str())
                         && let Some(chat) = state.chats.get(&p.name)
                     {
-                        if !chat.decisions.is_empty() {
+                        if !chat.decisions.is_empty() || !chat.mcp_waiting.is_empty() {
                             item.push_str(&tr!("ai.marker_waiting"));
                         } else if chat.busy {
                             item.push_str(&tr!("ai.marker_busy"));
@@ -754,7 +781,14 @@ impl Ide {
 
     /// Shows the conversation of the chosen AI in the window.
     fn ai_show_chat(&self) {
-        let profile = self.ai_profile();
+        let profile = self.ai_profile().or_else(|| {
+            self.ai_window
+                .state
+                .borrow()
+                .chats
+                .contains_key(MCP_CHAT)
+                .then(|| MCP_CHAT.to_owned())
+        });
         if let Some(p) = &profile {
             self.ai_load_chat(p);
         }
@@ -771,6 +805,11 @@ impl Ide {
         self.ai_window.status.set_text(&status);
         self.ai_window.fill_proposals();
         self.ai_window.refresh(self);
+    }
+
+    /// The conversation the window shows (an AI profile or [`MCP_CHAT`]).
+    fn ai_visible(&self) -> Option<String> {
+        self.ai_window.state.borrow().visible.clone()
     }
 
     fn ai_is_visible(&self, profile: &str) -> bool {
@@ -1313,6 +1352,27 @@ impl Ide {
         else {
             return Err(tr!("ai.no_conversation"));
         };
+        let skills = &state.skills;
+        // Der Zustand bleibt geliehen, solange das Gespräch arbeitet.
+        let (turn, ws) = {
+            let mut ws = IdeWorkspace {
+                ide: self,
+                session: self.session.borrow_mut(),
+                written: Vec::new(),
+                generation: None,
+                model: false,
+            };
+            let turn = f(conversation, &mut ws, skills);
+            (turn, ws)
+        };
+        drop(guard);
+        self.ide_workspace_done(ws);
+        turn
+    }
+
+    /// Runs `f` with the IDE's workspace (tools without a conversation:
+    /// MCP), then shows what changed.
+    fn ide_workspace<R>(&self, f: impl FnOnce(&mut dyn Workspace) -> R) -> R {
         let mut ws = IdeWorkspace {
             ide: self,
             session: self.session.borrow_mut(),
@@ -1320,7 +1380,13 @@ impl Ide {
             generation: None,
             model: false,
         };
-        let turn = f(conversation, &mut ws, &state.skills);
+        let result = f(&mut ws);
+        self.ide_workspace_done(ws);
+        result
+    }
+
+    /// Shows what the tools changed (designer, editors, generated code).
+    fn ide_workspace_done(&self, ws: IdeWorkspace<'_>) {
         let IdeWorkspace {
             written,
             generation,
@@ -1329,7 +1395,6 @@ impl Ide {
             ..
         } = ws;
         drop(session);
-        drop(guard);
         for (path, text) in &written {
             self.code.written(self, path, text);
         }
@@ -1347,7 +1412,161 @@ impl Ide {
                 selection: model,
             });
         }
-        turn
+    }
+
+    /// A request of an AI command line tool over MCP ([`crate::mcp`]):
+    /// the same tools, permissions and previews as the AI window. Reading
+    /// runs at once; changes wait for approval in the conversation of the
+    /// AI that started the tool (else the one shown).
+    pub(super) fn mcp_request(&self, request: McpRequest) {
+        match request {
+            McpRequest::List { reply, .. } => {
+                let _ = reply.send(ai::tools::specs(self.ai_permission()));
+            }
+            McpRequest::Call {
+                caller,
+                name,
+                input,
+                reply,
+            } => self.mcp_call(&caller, &name, &input, reply),
+        }
+    }
+
+    /// The conversation an MCP caller belongs to.
+    fn mcp_chat(&self, caller: &Caller) -> String {
+        let known = |p: &String| self.settings.borrow().ai.profile(p).is_some();
+        caller
+            .profile
+            .clone()
+            .filter(known)
+            .or_else(|| self.ai_profile())
+            .unwrap_or_else(|| MCP_CHAT.to_owned())
+    }
+
+    fn mcp_call(
+        &self,
+        caller: &Caller,
+        name: &str,
+        input: &serde_json::Value,
+        reply: std::sync::mpsc::Sender<Result<String, String>>,
+    ) {
+        self.ai_prepare();
+        let chat = self.mcp_chat(caller);
+        let client = if caller.client.is_empty() {
+            "MCP".to_owned()
+        } else {
+            caller.client.clone()
+        };
+        let Some(access) = ai::tools::access(name) else {
+            self.ai_log(&chat, &format!("  ✗ [{client}] {name}: unknown tool"));
+            let _ = reply.send(Err(format!("unknown tool `{name}`")));
+            return;
+        };
+        if access == ai::Access::Read {
+            let result = self.ide_workspace(|ws| ai::tools::read(ws, name, input));
+            self.ai_log(
+                &chat,
+                &format!(
+                    "  · [{client}] {}{}",
+                    brief(name, input),
+                    if result.is_ok() { "" } else { " (Fehler)" }
+                ),
+            );
+            let _ = reply.send(result);
+            self.mcp_shown(&chat);
+            return;
+        }
+        let permission = self.ai_permission();
+        if !access.offered(permission) {
+            self.ai_log(&chat, &format!("  ✗ [{client}] {name}: read only"));
+            let _ = reply.send(Err(
+                "In this project the AI may only read; propose changes as text.".into(),
+            ));
+            self.mcp_shown(&chat);
+            return;
+        }
+        let id = format!("mcp-{}", self.mcp_calls.get() + 1);
+        self.mcp_calls.set(self.mcp_calls.get() + 1);
+        let proposal = match self.ide_workspace(|ws| ai::tools::plan(ws, &id, name, input)) {
+            Ok(p) => p,
+            Err(e) => {
+                self.ai_log(&chat, &format!("  ✗ [{client}] {name}: {e}"));
+                let _ = reply.send(Err(e));
+                self.mcp_shown(&chat);
+                return;
+            }
+        };
+        let waiting = McpWaiting {
+            proposal,
+            client,
+            reply,
+        };
+        if permission == AiPermission::Autonomous {
+            self.mcp_decided(&chat, waiting, true);
+            self.mcp_shown(&chat);
+            return;
+        }
+        self.ai_log(
+            &chat,
+            &format!("  ? [{}] {}", waiting.client, waiting.proposal.summary),
+        );
+        self.ai_chat(&chat, |c| c.mcp_waiting.push(waiting));
+        self.ai_set_status(&chat, &tr!("ai.check_proposals"));
+        if self.ai_visible().is_none() || self.ai_is_visible(&chat) {
+            self.ai_show_chat();
+            self.show_ai_window_only();
+        }
+        self.ai_window.refresh(self);
+    }
+
+    /// Shows the MCP conversation once it exists (no AI profile set up).
+    fn mcp_shown(&self, chat: &str) {
+        if chat == MCP_CHAT && self.ai_visible().is_none() {
+            self.ai_show_chat();
+        }
+        self.ai_window.refresh(self);
+    }
+
+    /// Applies or rejects a change asked for over MCP and answers.
+    fn mcp_decided(&self, chat: &str, waiting: McpWaiting, approve: bool) {
+        let McpWaiting {
+            proposal,
+            client,
+            reply,
+        } = waiting;
+        if !approve {
+            self.ai_log(
+                chat,
+                &format!("  ✗ [{client}] abgelehnt: {}", proposal.summary),
+            );
+            let _ = reply.send(Err("Rejected by the developer.".into()));
+            return;
+        }
+        if let ai::Action::Cargo { tool } = &proposal.action {
+            // cargo im Hintergrund; die Antwort geht direkt an den Aufrufer.
+            let (Some(dir), tool) = (self.session().project_dir(), *tool) else {
+                let _ = reply.send(Err(tr!("ai.unsaved_project")));
+                return;
+            };
+            let generation = self.session().generation();
+            self.ai_log(chat, &format!("  ▶ [{client}] {}", proposal.summary));
+            std::thread::spawn(move || {
+                let result = crate::tools::run(tool, &dir, generation.as_ref(), &[])
+                    .map(|report| ai::tools::cargo_summary(tool, &report))
+                    .map_err(|e| e.to_string());
+                let _ = reply.send(result);
+            });
+            return;
+        }
+        let result = self.ide_workspace(|ws| ai::tools::apply(ws, &proposal));
+        self.ai_log(
+            chat,
+            &match &result {
+                Ok(_) => format!("  ✓ [{client}] {}", proposal.summary),
+                Err(e) => format!("  ✗ [{client}] {}: {e}", proposal.summary),
+            },
+        );
+        let _ = reply.send(result);
     }
 
     /// Writes new events of the conversation of `profile` into its
@@ -1480,14 +1699,17 @@ impl Ide {
     /// Cancels the running request or the waiting proposals of the chosen
     /// AI.
     pub fn ai_cancel(&self) {
-        let Some(profile) = self.ai_profile() else {
+        let Some(profile) = self.ai_visible() else {
             return;
         };
         let had_decisions = self.ai_chat(&profile, |c| {
             c.generation += 1;
             c.busy = false;
-            let had = !c.decisions.is_empty();
+            let had = !c.decisions.is_empty() || !c.mcp_waiting.is_empty();
             c.decisions.clear();
+            for w in c.mcp_waiting.drain(..) {
+                let _ = w.reply.send(Err(tr!("ai.aborted")));
+            }
             if let Some(conversation) = c.conversation.as_mut() {
                 conversation.abort(&tr!("ai.aborted"));
             }
@@ -1504,12 +1726,23 @@ impl Ide {
 
     /// Decides the selected proposal (`index`, default: the selected one).
     pub fn ai_decide(&self, index: Option<usize>, approve: bool) {
-        let Some(profile) = self.ai_profile() else {
+        let Some(profile) = self.ai_visible() else {
             return;
         };
         let index = index
             .or_else(|| usize::try_from(self.ai_window.proposals.current_index()).ok())
             .unwrap_or(0);
+        // Über MCP erbeten: gleich ausführen oder ablehnen und antworten.
+        let mcp = self.ai_chat(&profile, |c| {
+            let i = index.checked_sub(c.decisions.len())?;
+            (i < c.mcp_waiting.len()).then(|| c.mcp_waiting.remove(i))
+        });
+        if let Some(waiting) = mcp {
+            self.mcp_decided(&profile, waiting, approve);
+            self.ai_window.fill_proposals();
+            self.ai_window.refresh(self);
+            return;
+        }
         let next = self.ai_chat(&profile, |c| {
             let entry = c.decisions.get_mut(index)?;
             entry.1 = Some(approve);
@@ -1527,9 +1760,13 @@ impl Ide {
 
     /// Approves all open proposals.
     pub fn ai_decide_all(&self, approve: bool) {
-        let Some(profile) = self.ai_profile() else {
+        let Some(profile) = self.ai_visible() else {
             return;
         };
+        let mcp = self.ai_chat(&profile, |c| std::mem::take(&mut c.mcp_waiting));
+        for waiting in mcp {
+            self.mcp_decided(&profile, waiting, approve);
+        }
         self.ai_chat(&profile, |c| {
             for entry in c.decisions.iter_mut() {
                 entry.1.get_or_insert(approve);
@@ -1540,6 +1777,11 @@ impl Ide {
 
     /// Once every proposal is decided, the conversation goes on.
     fn ai_finish_decisions(&self, profile: &str) {
+        if self.ai_chat(profile, |c| c.decisions.is_empty()) {
+            self.ai_window.fill_proposals();
+            self.ai_window.refresh(self);
+            return;
+        }
         let decisions: Option<Vec<Decision>> = self.ai_chat(profile, |c| {
             c.decisions
                 .iter()

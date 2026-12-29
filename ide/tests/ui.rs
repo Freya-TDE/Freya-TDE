@@ -1764,6 +1764,142 @@ fn main() {
         passed += 1;
     }
 
+    // MCP: eine KI-Kommandozeile startet `freya-tde --mcp` und nutzt die
+    // Werkzeuge des laufenden Freya TDE – Lesen sofort, Ändern mit Freigabe.
+    {
+        use serde_json::{Value, json};
+        use std::io::{BufRead, BufReader, Write};
+        let ide = freya_tde::Ide::start(None);
+        let parent = home.join("mcp");
+        std::fs::create_dir_all(&parent).unwrap();
+        let created = ide
+            .create_project(&freya_tde::wizard::NewProject::program(
+                "mcptest", &parent, "none",
+            ))
+            .unwrap();
+        let dir = created.ptdr.parent().unwrap().to_path_buf();
+        pump_until(1, || dir.join(".freya-tde/mcp.json").exists());
+        assert!(
+            dir.join(".freya-tde/mcp.json").exists(),
+            "Endpunkt veröffentlicht"
+        );
+        // Gefunden über die Datei im Projekt (Arbeitsordner = Unterordner).
+        let mut helper = std::process::Command::new(env!("CARGO_BIN_EXE_freya-tde"))
+            .arg("--mcp")
+            .current_dir(dir.join("src"))
+            .env_remove(freya_tde::mcp::ENV)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = helper.stdin.take().unwrap();
+        let (tx, answers) = std::sync::mpsc::channel::<Value>();
+        let stdout = helper.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let _ = tx.send(serde_json::from_str(&line).unwrap());
+            }
+        });
+        let mut send = |m: Value| writeln!(stdin, "{m}").unwrap();
+        let answer = |id: i64| -> Value {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while std::time::Instant::now() < end {
+                Application::process_events();
+                if let Ok(a) = answers.recv_timeout(std::time::Duration::from_millis(20)) {
+                    assert_eq!(a["id"], id, "{a}");
+                    return a;
+                }
+            }
+            panic!("keine Antwort auf {id}");
+        };
+        send(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test-cli", "version": "1"}}}),
+        );
+        assert_eq!(answer(1)["result"]["serverInfo"]["name"], "freya-tde");
+        send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+        let tools = answer(2);
+        let names: Vec<&str> = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"project_info") && names.contains(&"designer"),
+            "{names:?}"
+        );
+        send(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "project_info", "arguments": {}}}));
+        let info = answer(3);
+        assert_eq!(info["result"]["isError"], false, "{info}");
+        assert!(
+            info["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("mcptest")
+        );
+        // Ändern wartet auf die Freigabe im KI-Fenster.
+        send(
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "designer", "arguments": {"commands": [{"command": "add_widget",
+            "form": "main_form", "parent": "window", "type": "core/Button", "name": "mcp_button"}]}}}),
+        );
+        assert!(
+            pump_until(20, || !ide.ai_pending().is_empty()),
+            "{}",
+            ide.ai_transcript()
+        );
+        assert!(ide.ai_pending()[0].summary.contains("[test-cli]"));
+        assert!(
+            answers.try_recv().is_err(),
+            "noch keine Antwort vor der Freigabe"
+        );
+        let has_button = |ide: &freya_tde::Ide| {
+            ide.session().document().forms()[0]
+                .widget(&name("mcp_button"))
+                .is_some()
+        };
+        assert!(!has_button(&ide));
+        ide.ai_decide(Some(0), true);
+        let done = answer(4);
+        assert_eq!(done["result"]["isError"], false, "{done}");
+        assert!(has_button(&ide));
+        assert!(
+            ide.ai_transcript().contains("✓ [test-cli]"),
+            "{}",
+            ide.ai_transcript()
+        );
+        // Abgelehnt: die KI bekommt einen Fehler mit Grund.
+        send(
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+            "name": "designer", "arguments": {"commands": [{"command": "add_widget",
+            "form": "main_form", "parent": "window", "type": "core/Button", "name": "nein"}]}}}),
+        );
+        assert!(pump_until(20, || !ide.ai_pending().is_empty()));
+        ide.ai_decide(Some(0), false);
+        let rejected = answer(5);
+        assert_eq!(rejected["result"]["isError"], true);
+        drop(send);
+        // stdin zu: der Helfer endet.
+        drop(stdin);
+        let _ = helper.wait();
+        // Ohne laufendes Freya TDE: klare Meldung.
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_freya-tde"))
+            .arg("--mcp")
+            .current_dir(&parent)
+            .env_remove(freya_tde::mcp::ENV)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("does not run"));
+        println!("test mcp ... ok");
+        passed += 1;
+    }
+
     Application::process_events();
     let _ = std::fs::remove_dir_all(&home);
     println!("\ntest result: ok. {passed} passed");

@@ -22,6 +22,12 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   keeps the full text). Also by hand: "Conversation ▾ → Summarise now". The context size is set per profile in
   the settings (next to the model; empty = the provider's usual size).
 
+- Freya TDE is an MCP server: AI command line tools such as Claude Code use the same tools as the AI window
+  (project, forms, code, problems, designer commands, files, code generation, cargo) with the same permissions,
+  previews and undo – changes wait for approval in the AI window, marked with the client's name. Register it
+  with `claude mcp add freya -- freya-tde --mcp`; the helper finds the running Freya TDE of the project
+  through `.freya-tde/mcp.json` (127.0.0.1 with a random token, owner only, never committed).
+
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with
   the new AI; the other AIs keep working in the background (the drop-down marks AIs that are working or wait

@@ -8,6 +8,7 @@
 //! freya-tde --show-code                     # Code des Formulars im Editor öffnen
 //! freya-tde --screenshots ordner            # alle Fenster als PNG speichern, beenden
 //! freya-tde --no-splash                     # ohne Startbildschirm
+//! freya-tde --mcp [--project ordner]        # MCP-Server für KI-Kommandozeilen (stdio)
 //! ```
 
 // Unter Windows ein GUI-Programm ohne eigenes Konsolenfenster (Release-Builds);
@@ -55,6 +56,11 @@ fn main() {
     attach_parent_console();
     // Als GIT_ASKPASS/SSH_ASKPASS gestartet: Frage weiterreichen, sonst nichts.
     if let Some(code) = freya_tde::git::askpass::helper_main() {
+        std::process::exit(code);
+    }
+    // Als MCP-Server einer KI-Kommandozeile gestartet: zum laufenden Freya
+    // TDE weiterreichen, sonst nichts.
+    if let Some(code) = freya_tde::mcp::helper_main() {
         std::process::exit(code);
     }
 
