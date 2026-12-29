@@ -201,6 +201,24 @@ impl AiProvider {
         }
     }
 
+    /// The usual context size of the provider's models in tokens (a
+    /// cautious value; the profile can set its own). Local servers often
+    /// run with a small context unless configured otherwise.
+    pub fn default_context(self) -> u32 {
+        match self {
+            AiProvider::Anthropic => 200_000,
+            AiProvider::Google => 1_000_000,
+            AiProvider::OpenAi
+            | AiProvider::Xai
+            | AiProvider::Mistral
+            | AiProvider::Groq
+            | AiProvider::OpenRouter => 128_000,
+            AiProvider::DeepSeek => 64_000,
+            AiProvider::Ollama | AiProvider::LmStudio => 8_192,
+            AiProvider::OpenAiCompatible => 32_768,
+        }
+    }
+
     /// Does the service need an API key? (Local servers do not; a key
     /// given anyway is sent.)
     pub fn needs_key(self) -> bool {
@@ -243,6 +261,11 @@ pub struct AiProfile {
     /// The key, only if the keyring could not take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// How many tokens of context the model takes (empty = the provider's
+    /// usual size, [`AiProvider::default_context`]). Long conversations are
+    /// summarised before they reach it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u32>,
 }
 
 impl AiProfile {
@@ -254,7 +277,15 @@ impl AiProfile {
             endpoint: None,
             key_in_keyring: false,
             key: None,
+            context_tokens: None,
         }
+    }
+
+    /// The context size that applies (own or the provider's usual one).
+    pub fn context_limit(&self) -> u32 {
+        self.context_tokens
+            .filter(|t| *t > 0)
+            .unwrap_or_else(|| self.provider.default_context())
     }
 
     /// The endpoint that applies (own or the provider's default).

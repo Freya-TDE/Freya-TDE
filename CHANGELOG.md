@@ -17,6 +17,10 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   project in `.freya-tde/`, which carries its own `.gitignore` (`*`), so it is never committed.
 - AI window "Conversation ▾": start a new conversation (the old one goes into the project's archive), hand the
   conversation over to another AI, or continue an earlier one.
+- Long AI conversations are summarised before they fill the model's context: before a message is sent, the
+  older rounds are replaced by a summary written by the same AI (the last rounds stay word for word, the window
+  keeps the full text). Also by hand: "Conversation ▾ → Summarise now". The context size is set per profile in
+  the settings (next to the model; empty = the provider's usual size).
 
 ### Changed
 - Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with

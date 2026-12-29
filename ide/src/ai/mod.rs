@@ -46,7 +46,7 @@ mod stream;
 pub mod tools;
 
 pub use client::{Client, ModelInfo};
-pub use conversation::{Conversation, Decision, Event, Turn, run, system_prompt};
+pub use conversation::{Compaction, Conversation, Decision, Event, Turn, run, system_prompt};
 pub use history::{History, SavedConversation};
 pub use message::{ChatRequest, ChatResponse, Message, Part, Role, StopReason, ToolSpec, Usage};
 pub use security::{is_loopback, key_transport_risk};
@@ -91,6 +91,8 @@ pub mod codes {
     pub const HISTORY_WRITE_FAILED: &str = "history_write_failed";
     /// The archived conversation does not exist (or is not one).
     pub const HISTORY_NOT_FOUND: &str = "history_not_found";
+    /// The conversation changed while it was summarised (summary dropped).
+    pub const COMPACTION_STALE: &str = "compaction_stale";
 }
 
 /// An error of the AI integration with a stable `code`.

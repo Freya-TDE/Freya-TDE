@@ -56,7 +56,38 @@ pub enum Event {
     Rejected { proposal: Proposal },
     /// A tool call was refused (unknown, not allowed, invalid).
     Refused { tool: String, reason: String },
+    /// The older part of the conversation was replaced by a summary
+    /// (`messages`: how many messages it replaced).
+    Compacted { messages: usize },
 }
+
+/// A prepared summary of the older part of a conversation: send
+/// [`Compaction::request`], then hand the answer to
+/// [`Conversation::compact`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compaction {
+    pub request: ChatRequest,
+    /// The messages `..split` are summarised.
+    split: usize,
+    /// Length of the history when prepared (it must not change meanwhile).
+    len: usize,
+}
+
+impl Compaction {
+    /// How many messages the summary replaces.
+    pub fn messages(&self) -> usize {
+        self.split
+    }
+}
+
+/// Start of the message that carries a summary.
+pub const SUMMARY_HEADER: &str =
+    "Summary of the earlier conversation (made by Freya TDE because the context grew long):";
+
+/// Characters per token for the estimate (no tokenizer for every provider).
+const CHARS_PER_TOKEN: usize = 4;
+/// Longest tool input or result in the text that is summarised.
+const SUMMARY_PART_LIMIT: usize = 1500;
 
 /// What the caller does next.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -195,6 +226,106 @@ impl Conversation {
     /// Tokens used so far.
     pub fn usage(&self) -> Usage {
         self.usage
+    }
+
+    /// A rough count of the tokens the next request takes (system prompt
+    /// and history, about four characters per token).
+    pub fn estimated_tokens(&self) -> u32 {
+        let chars: usize = self.system.len()
+            + self
+                .history
+                .iter()
+                .flat_map(|m| &m.parts)
+                .map(|p| match p {
+                    Part::Text { text } => text.len(),
+                    Part::ToolCall { name, input, .. } => name.len() + input.to_string().len(),
+                    Part::ToolResult { content, .. } => content.len() + 16,
+                })
+                .sum::<usize>();
+        u32::try_from(chars / CHARS_PER_TOKEN).unwrap_or(u32::MAX)
+    }
+
+    /// Does the conversation need a summary before it reaches `limit`
+    /// tokens of context (three quarters of it)?
+    pub fn needs_compaction(&self, limit: u32) -> bool {
+        u64::from(self.estimated_tokens()) * 4 > u64::from(limit) * 3
+    }
+
+    /// Prepares a summary of everything before the last `keep` messages of
+    /// the developer (they stay word for word; a tool round is never cut).
+    /// `None` when there is nothing older to summarise or something waits.
+    pub fn compaction(&self, keep: usize) -> Option<Compaction> {
+        if !self.pending.is_empty() || !self.running.is_empty() || !self.results.is_empty() {
+            return None;
+        }
+        let starts: Vec<usize> = self
+            .history
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| {
+                m.role == Role::User
+                    && m.parts.iter().all(|p| matches!(p, Part::Text { .. }))
+                    && !m.text().starts_with(SUMMARY_HEADER)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let split = *starts.get(starts.len().checked_sub(keep.max(1))?)?;
+        // Nur eine frühere Zusammenfassung davor: nichts Neues.
+        if split < 2 || (split == 2 && self.history[0].text().starts_with(SUMMARY_HEADER)) {
+            return None;
+        }
+        let text = transcript_for_summary(&self.history[..split]);
+        let request = ChatRequest {
+            system: "You compress the earlier part of a conversation between a developer and \
+the AI assistant of Freya TDE (a visual Rust IDE), so the assistant can go on without it. \
+Write a dense summary in the developer's language: goals, decisions and their reasons, what \
+was changed (files, forms, components), what failed and why, open tasks and anything the \
+developer asked to keep in mind. Keep names, paths and code identifiers exact. No \
+introduction, no closing words."
+                .into(),
+            messages: vec![Message::user(format!(
+                "Summarise this conversation:\n\n{text}"
+            ))],
+            tools: Vec::new(),
+            max_tokens: 4096,
+            temperature: None,
+        };
+        Some(Compaction {
+            request,
+            split,
+            len: self.history.len(),
+        })
+    }
+
+    /// Replaces the summarised messages by `answer` (the model's reply to
+    /// [`Compaction::request`]).
+    pub fn compact(
+        &mut self,
+        compaction: &Compaction,
+        answer: &ChatResponse,
+    ) -> Result<(), AiError> {
+        if self.history.len() != compaction.len {
+            return Err(AiError::new(
+                codes::COMPACTION_STALE,
+                "the conversation changed while it was summarised",
+            ));
+        }
+        let summary = answer.text();
+        if summary.trim().is_empty() {
+            return Err(AiError::new(codes::BAD_RESPONSE, "empty summary"));
+        }
+        self.usage.input_tokens += answer.usage.input_tokens;
+        self.usage.output_tokens += answer.usage.output_tokens;
+        let tail = self.history.split_off(compaction.split);
+        self.history = vec![
+            Message::user(format!("{SUMMARY_HEADER}\n\n{}", summary.trim())),
+            Message::assistant("Understood – I go on with this context."),
+        ];
+        self.history.extend(tail);
+        self.events.push(Event::Compacted {
+            messages: compaction.split,
+        });
+        Ok(())
     }
 
     /// Adds the developer's message.
@@ -497,6 +628,49 @@ impl Conversation {
     }
 }
 
+/// The messages as plain text for the summary (long tool inputs and
+/// results shortened).
+fn transcript_for_summary(messages: &[Message]) -> String {
+    let short = |text: &str| {
+        if text.len() <= SUMMARY_PART_LIMIT {
+            return text.to_owned();
+        }
+        let mut end = SUMMARY_PART_LIMIT;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{} …", &text[..end])
+    };
+    let mut out = String::new();
+    for m in messages {
+        for part in &m.parts {
+            let line = match (m.role, part) {
+                (Role::User, Part::Text { text }) => format!("Developer: {text}"),
+                (Role::Assistant, Part::Text { text }) => format!("Assistant: {text}"),
+                (_, Part::ToolCall { name, input, .. }) => {
+                    format!("[tool {name} {}]", short(&input.to_string()))
+                }
+                (
+                    _,
+                    Part::ToolResult {
+                        name,
+                        content,
+                        is_error,
+                        ..
+                    },
+                ) => format!(
+                    "[{} of {name}: {}]",
+                    if *is_error { "error" } else { "result" },
+                    short(content)
+                ),
+            };
+            out.push_str(&line);
+            out.push_str("\n\n");
+        }
+    }
+    out
+}
+
 /// The system prompt: role, rules of Freya TDE, permission and skills.
 pub fn system_prompt(ws: &dyn Workspace, permission: AiPermission, skills: &SkillTable) -> String {
     let doc = ws.document();
@@ -614,6 +788,73 @@ mod tests {
             },
             model: String::new(),
         }
+    }
+
+    #[test]
+    fn compaction_summarises_older_rounds() {
+        let mut history = Vec::new();
+        for i in 0..4 {
+            history.push(Message::user(format!("Frage {i}: {}", "x".repeat(400))));
+            history.push(Message {
+                role: Role::Assistant,
+                parts: vec![Part::ToolCall {
+                    id: format!("c{i}"),
+                    name: "read_file".into(),
+                    input: json!({"path": "src/main.rs"}),
+                    signature: None,
+                }],
+            });
+            history.push(Message {
+                role: Role::User,
+                parts: vec![Part::ToolResult {
+                    id: format!("c{i}"),
+                    name: "read_file".into(),
+                    content: "y".repeat(3000),
+                    is_error: false,
+                }],
+            });
+            history.push(Message::assistant(format!("Antwort {i}")));
+        }
+        let mut c = Conversation::restore(
+            String::new(),
+            AiPermission::Preview,
+            history,
+            Usage::default(),
+        );
+        assert!(c.estimated_tokens() > 3000, "{}", c.estimated_tokens());
+        assert!(c.needs_compaction(4000));
+        assert!(!c.needs_compaction(200_000));
+        let prepared = c.compaction(2).expect("etwas zum Zusammenfassen");
+        assert_eq!(prepared.messages(), 8, "die ersten zwei Runden");
+        let text = prepared.request.messages[0].text();
+        assert!(text.contains("Developer: Frage 0") && text.contains("[tool read_file"));
+        assert!(text.contains(" …]"), "lange Ergebnisse gekürzt");
+        assert!(!text.contains("Frage 2"), "bleibt wörtlich");
+        assert!(prepared.request.tools.is_empty());
+        let answer = ChatResponse {
+            message: Message::assistant("Bisher: Fragen 0 und 1 beantwortet."),
+            stop: StopReason::EndTurn,
+            usage: Usage {
+                input_tokens: 10,
+                output_tokens: 3,
+            },
+            model: String::new(),
+        };
+        c.compact(&prepared, &answer).unwrap();
+        assert_eq!(c.history().len(), 2 + 8);
+        assert!(c.history()[0].text().starts_with(SUMMARY_HEADER));
+        assert!(c.history()[2].text().starts_with("Frage 2"));
+        assert_eq!(c.usage().output_tokens, 3);
+        assert_eq!(c.events().last(), Some(&Event::Compacted { messages: 8 }));
+        // Gleich danach gibt es nichts Neues zusammenzufassen …
+        assert!(c.compaction(2).is_none());
+        // … und eine veraltete Vorbereitung wird abgelehnt.
+        let stale = c.compaction(1).unwrap();
+        c.say("Neu");
+        assert_eq!(
+            c.compact(&stale, &answer).unwrap_err().code,
+            codes::COMPACTION_STALE
+        );
     }
 
     #[test]

@@ -35,7 +35,7 @@ use crate::ai::{
 };
 use crate::desktop::window;
 use crate::session::{Changes, Session};
-use crate::settings::{AiPermission, Settings};
+use crate::settings::{AiPermission, AiProfile, Settings};
 
 /// Results of the background work. The first field names the profile
 /// whose conversation asked.
@@ -46,6 +46,15 @@ pub enum AiDone {
     Chat(String, u64, Result<ChatResponse, AiError>),
     /// A cargo run finished (generation, call id, report).
     Run(String, u64, String, Result<String, String>),
+    /// The summary of the older conversation arrived (generation, what was
+    /// summarised, send the waiting request afterwards, answer).
+    Summary(
+        String,
+        u64,
+        Box<ai::Compaction>,
+        bool,
+        Result<ChatResponse, AiError>,
+    ),
     /// "Abrufen" in the settings window answered (request number, models).
     Models(u64, Result<Vec<ModelInfo>, AiError>),
 }
@@ -980,10 +989,24 @@ impl Ide {
                 None,
             );
         }
+        let compactable = current.as_deref().is_some_and(|p| {
+            self.ai_chat(p, |c| {
+                c.idle()
+                    && c.conversation
+                        .as_ref()
+                        .is_some_and(|c| c.compaction(1).is_some())
+            })
+        });
         let menu = Menu::new()
             .item("ai.new", &tr!("menu.ai.new"), None)
             .submenu(&tr!("ai.hand_over"), hand_over)
-            .submenu(&tr!("ai.earlier"), earlier);
+            .submenu(&tr!("ai.earlier"), earlier)
+            .separator();
+        let menu = if compactable {
+            menu.item("ai.compact", &tr!("menu.ai.compact"), None)
+        } else {
+            menu.disabled_item("ai.compact", &tr!("menu.ai.compact"))
+        };
         {
             let mut state = self.ai_window.state.borrow_mut();
             state.archived = archived;
@@ -1031,8 +1054,77 @@ impl Ide {
         self.ai_window.input.set_text("");
         self.ai_log_events(&profile);
         self.ai_save(&profile);
+        // Wird der Kontext knapp, erst die älteren Runden zusammenfassen.
+        let limit = self
+            .settings
+            .borrow()
+            .ai
+            .profile(&profile)
+            .map_or(u32::MAX, AiProfile::context_limit);
+        let needs = self.ai_chat(&profile, |c| {
+            c.conversation
+                .as_ref()
+                .is_some_and(|c| c.needs_compaction(limit))
+        });
+        if needs && self.ai_compact(&profile, 2, true) {
+            return Ok(());
+        }
         self.ai_request(&profile, client);
         Ok(())
+    }
+
+    /// Summarises the older part of the conversation of `profile` (all but
+    /// the last `keep` messages of the developer) in the background; with
+    /// `then_request` the waiting request goes out afterwards. `false` when
+    /// there is nothing to summarise.
+    fn ai_compact(&self, profile: &str, keep: usize, then_request: bool) -> bool {
+        let Some(sender) = self.ai_results.borrow().clone() else {
+            return false;
+        };
+        let Ok(client) = self.ai_client_for(profile) else {
+            return false;
+        };
+        let Some((compaction, generation)) = self.ai_chat(profile, |c| {
+            if c.busy {
+                return None;
+            }
+            let compaction = c.conversation.as_ref()?.compaction(keep)?;
+            c.busy = true;
+            c.generation += 1;
+            Some((compaction, c.generation))
+        }) else {
+            return false;
+        };
+        self.ai_set_status(
+            profile,
+            &tr!("ai.compacting", messages = compaction.messages()),
+        );
+        self.ai_window.refresh(self);
+        let profile = profile.to_owned();
+        std::thread::spawn(move || {
+            let result = client.chat(&compaction.request);
+            sender.send(AiDone::Summary(
+                profile,
+                generation,
+                Box::new(compaction),
+                then_request,
+                result,
+            ));
+        });
+        true
+    }
+
+    /// "Jetzt zusammenfassen" (menu "Gespräch ▾").
+    pub fn ai_compact_now(&self) -> Result<(), String> {
+        let profile = self.ai_profile().ok_or_else(|| tr!("ai.no_profile"))?;
+        if !self.ai_chat(&profile, |c| c.idle()) {
+            return Err(tr!("ai.busy"));
+        }
+        if self.ai_compact(&profile, 1, false) {
+            Ok(())
+        } else {
+            Err(tr!("ai.nothing_to_compact"))
+        }
     }
 
     fn ai_client_for(&self, name: &str) -> Result<Client, String> {
@@ -1169,6 +1261,37 @@ impl Ide {
                     self.ai_with_workspace(&profile, |c, _, _| Ok(c.finished(&call_id, result)));
                 self.ai_turn(&profile, turn);
             }
+            AiDone::Summary(profile, generation, compaction, then_request, result) => {
+                if !self.ai_current_request(&profile, generation) {
+                    return;
+                }
+                let applied = self.ai_chat(&profile, |c| {
+                    c.busy = false;
+                    let conversation = c
+                        .conversation
+                        .as_mut()
+                        .ok_or_else(|| tr!("ai.no_conversation"))?;
+                    let answer = result.map_err(|e| format!("{} ({})", e.detail, e.code))?;
+                    conversation
+                        .compact(&compaction, &answer)
+                        .map_err(|e| format!("{} ({})", e.detail, e.code))
+                });
+                match applied {
+                    Ok(()) => {
+                        self.ai_log_events(&profile);
+                        self.ai_set_status(&profile, "");
+                    }
+                    Err(e) => self.ai_log(&profile, &format!("Fehler: {e}")),
+                }
+                self.ai_save(&profile);
+                if then_request {
+                    match self.ai_client_for(&profile) {
+                        Ok(client) => self.ai_request(&profile, client),
+                        Err(e) => self.ai_log(&profile, &format!("Fehler: {e}")),
+                    }
+                }
+                self.ai_window.refresh(self);
+            }
             AiDone::Models(request, result) => self.settings_models_done(request, result),
         }
     }
@@ -1255,6 +1378,9 @@ impl Ide {
                     },
                     Event::Rejected { proposal } => format!("  ✗ abgelehnt: {}", proposal.summary),
                     Event::Refused { tool, reason } => format!("  ✗ {tool}: {reason}"),
+                    Event::Compacted { messages } => {
+                        format!("— {} —", tr!("ai.compacted", messages = *messages))
+                    }
                 })
                 .collect();
             c.shown_events = events.len();
@@ -1560,6 +1686,11 @@ Die KI folgt ihren Anweisungen. Nur freigeben, wenn du ihnen vertraust:\n\n{}",
             }
             "ai.cancel" => self.ai_cancel(),
             "ai.new" => self.ai_new_conversation(),
+            "ai.compact" => {
+                if let Err(e) = self.ai_compact_now() {
+                    self.ai_window.status.set_text(&e);
+                }
+            }
             "ai.accept" => self.ai_decide(None, true),
             "ai.reject" => self.ai_decide(None, false),
             "ai.accept_all" => self.ai_decide_all(true),

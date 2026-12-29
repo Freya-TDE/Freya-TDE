@@ -125,6 +125,8 @@ done = "{tool}: fertig."
 failed = "{tool}: fehlgeschlagen (Ausgabe)."
 
 [settings]
+context_tip = "Wie viele Token Kontext das Modell nimmt; lange Gespräche werden vorher zusammengefasst. Leer = übliche Größe des Anbieters"
+context_placeholder = "Kontext: {tokens}"
 tab_ai = "KI"
 language_hint = "Gilt ab dem nächsten Start von Freya TDE und für den CT-Editor."
 title = "Einstellungen"
@@ -724,6 +726,7 @@ logpoint = "Logpoint …"
 run_to = "Bis hier ausführen"
 
 [menu.ai]
+compact = "Jetzt zusammenfassen"
 send = "Senden"
 cancel = "Abbrechen"
 new = "Neues Gespräch"
@@ -733,6 +736,9 @@ accept_all = "Alle Vorschläge übernehmen"
 skills = "Projekt-Skills freigeben …"
 
 [ai]
+compacted = "Ältere {messages} Nachrichten zusammengefasst"
+compacting = "Fasse ältere {messages} Nachrichten zusammen …"
+nothing_to_compact = "Noch nichts zum Zusammenfassen."
 conversation = "Gespräch ▾"
 conversation_tip = "Neues Gespräch, an eine andere KI übergeben oder ein früheres fortsetzen (jede KI hat ihr eigenes Gespräch je Projekt)"
 hand_over = "Übergeben an"

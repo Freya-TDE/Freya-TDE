@@ -125,6 +125,8 @@ done = "{tool}: done."
 failed = "{tool}: failed (Output)."
 
 [settings]
+context_tip = "How many tokens of context the model takes; long conversations are summarised before. Empty = the provider's usual size"
+context_placeholder = "Context: {tokens}"
 tab_ai = "AI"
 language_hint = "Applies from the next start of Freya TDE and to the CT-Editor."
 title = "Settings"
@@ -724,6 +726,7 @@ logpoint = "Logpoint …"
 run_to = "Run to Here"
 
 [menu.ai]
+compact = "Summarise now"
 send = "Send"
 cancel = "Cancel"
 new = "New Conversation"
@@ -733,6 +736,9 @@ accept_all = "Accept All Proposals"
 skills = "Approve Project Skills …"
 
 [ai]
+compacted = "Summarised the older {messages} messages"
+compacting = "Summarising the older {messages} messages …"
+nothing_to_compact = "Nothing to summarise yet."
 conversation = "Conversation ▾"
 conversation_tip = "New conversation, hand it over to another AI or continue an earlier one (every AI has its own conversation per project)"
 hand_over = "Hand over to"

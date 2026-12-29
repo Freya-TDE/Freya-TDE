@@ -60,6 +60,7 @@ pub struct SettingsWindow {
     model: RnclComboBox,
     fetch: RnclButton,
     endpoint: RnclTextField,
+    context: RnclTextField,
     key: RnclTextField,
     key_state: RnclLabel,
     warning: RnclLabel,
@@ -165,6 +166,8 @@ impl SettingsWindow {
         let fetch = RnclButton::new(p, &tr!("settings.fetch"));
         fetch.widget().set_tool_tip(&tr!("settings.fetch_tip"));
         let endpoint = RnclTextField::new(p);
+        let context = RnclTextField::new(p);
+        context.widget().set_tool_tip(&tr!("settings.context_tip"));
         let key = RnclTextField::new(p);
         key.set_password_mode(true);
         let key_state = label(p, "");
@@ -210,6 +213,7 @@ impl SettingsWindow {
             model,
             fetch,
             endpoint,
+            context,
             key,
             key_state,
             warning,
@@ -309,7 +313,11 @@ impl SettingsWindow {
         }
         self.name.set_geometry(rfx, line(0), rfw, ROW);
         self.provider.set_geometry(rfx, line(1), rfw, ROW);
-        self.model.set_geometry(rfx, line(2), rfw - 90 - GAP, ROW);
+        let context_w = 150;
+        self.model
+            .set_geometry(rfx, line(2), rfw - 90 - context_w - 2 * GAP, ROW);
+        self.context
+            .set_geometry(rfx + rfw - 90 - GAP - context_w, line(2), context_w, ROW);
         self.fetch.set_geometry(rfx + rfw - 90, line(2), 90, ROW);
         self.endpoint.set_geometry(rfx, line(3), rfw, ROW);
         let kw = rfw - 130 - GAP;
@@ -437,6 +445,7 @@ impl SettingsWindow {
             self.model.widget(),
             self.fetch.widget(),
             self.endpoint.widget(),
+            self.context.widget(),
             self.key.widget(),
             self.remove_key.widget(),
             self.remove.widget(),
@@ -456,6 +465,8 @@ impl SettingsWindow {
         self.models_notice.borrow_mut().clear();
         self.endpoint
             .set_text(p.endpoint.as_deref().unwrap_or_default());
+        self.context
+            .set_text(&p.context_tokens.map(|t| t.to_string()).unwrap_or_default());
         self.key.set_text(
             self.edit
                 .borrow()
@@ -481,6 +492,10 @@ impl SettingsWindow {
                 |e| tr!("settings.address_empty", address = e),
             );
         self.endpoint.set_placeholder(&endpoint);
+        self.context.set_placeholder(&tr!(
+            "settings.context_placeholder",
+            tokens = p.as_ref().map_or(0, |p| p.provider.default_context())
+        ));
         let state = match &p {
             None => String::new(),
             Some(p) => match edit.keys.get(&p.name) {
@@ -928,6 +943,12 @@ pub fn connect(ide: &Rc<Ide>) {
         if !w.filling.get() {
             w.update_state();
         }
+    }));
+    w.context.on_text_changed(with(ide, |ide, text: String| {
+        let w = &ide.settings_window;
+        // Ziffern mit Trennzeichen (200 000, 200.000) sind erlaubt.
+        let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+        w.change_profile(|p| p.context_tokens = digits.parse().ok().filter(|t| *t > 0));
     }));
     w.key.on_text_changed(with(ide, |ide, text: String| {
         let w = &ide.settings_window;

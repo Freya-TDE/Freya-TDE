@@ -1689,6 +1689,77 @@ fn main() {
             "{}",
             again.ai_transcript()
         );
+
+        // Wird der Kontext knapp, fasst Freya die älteren Runden vorher zusammen.
+        let (addr, seen) = ai_server(vec![
+            json!({"choices": [{"message": {"content": "Gut."}, "finish_reason": "stop"}]}),
+            json!({"choices": [{"message": {"content": "Ein OK-Knopf wurde angelegt."}, "finish_reason": "stop"}]}),
+            json!({"choices": [{"message": {"content": "Fertig."}, "finish_reason": "stop"}]}),
+        ]);
+        let mut edit = SettingsEdit::new(&again.settings());
+        let b = edit
+            .settings
+            .ai
+            .profiles
+            .iter_mut()
+            .find(|p| p.name == "Lokal B")
+            .unwrap();
+        b.endpoint = Some(format!("{addr}/v1"));
+        again.update_settings(&edit).unwrap();
+        again.ai_send("Zweite Frage").unwrap();
+        assert!(
+            pump_until(20, || again.ai_transcript().contains("KI: Gut.")),
+            "{}",
+            again.ai_transcript()
+        );
+        let _ = seen.recv().unwrap();
+        let mut edit = SettingsEdit::new(&again.settings());
+        for p in edit.settings.ai.profiles.iter_mut() {
+            p.context_tokens = Some(100);
+        }
+        again.update_settings(&edit).unwrap();
+        again.ai_send("Dritte Frage").unwrap();
+        assert!(
+            pump_until(20, || again.ai_transcript().contains("KI: Fertig.")),
+            "{}",
+            again.ai_transcript()
+        );
+        let summary = seen.recv().unwrap();
+        assert!(
+            summary
+                .get("tools")
+                .is_none_or(|t| t.as_array().is_none_or(Vec::is_empty))
+        );
+        assert!(
+            summary["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Developer: Füge einen OK-Knopf hinzu"),
+            "{}",
+            summary["messages"]
+        );
+        let next = seen.recv().unwrap();
+        assert!(
+            next["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with(freya_tde::ai::conversation::SUMMARY_HEADER),
+            "{}",
+            next["messages"]
+        );
+        let stored = freya_tde::ai::History::new(&project_dir)
+            .load("Lokal B")
+            .unwrap()
+            .unwrap();
+        assert!(
+            stored.messages[0]
+                .text()
+                .contains("Ein OK-Knopf wurde angelegt.")
+        );
+        assert!(
+            stored.transcript.contains("Du: Füge einen OK-Knopf hinzu"),
+            "Fenstertext bleibt vollständig"
+        );
         println!("test ai window ... ok");
         passed += 1;
     }
