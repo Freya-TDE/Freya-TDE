@@ -35,6 +35,7 @@ mod anthropic;
 mod client;
 pub mod conversation;
 mod gemini;
+pub mod history;
 pub mod message;
 #[cfg(test)]
 mod mock;
@@ -46,6 +47,7 @@ pub mod tools;
 
 pub use client::{Client, ModelInfo};
 pub use conversation::{Conversation, Decision, Event, Turn, run, system_prompt};
+pub use history::{History, SavedConversation};
 pub use message::{ChatRequest, ChatResponse, Message, Part, Role, StopReason, ToolSpec, Usage};
 pub use security::{is_loopback, key_transport_risk};
 pub use skills::SkillTable;
@@ -83,6 +85,12 @@ pub mod codes {
     pub const INSECURE_KEY_TRANSPORT: &str = "insecure_key_transport";
     /// The AI needed more model calls for one message than allowed.
     pub const TOO_MANY_STEPS: &str = "too_many_steps";
+    /// A stored conversation could not be read (broken, newer format).
+    pub const HISTORY_UNREADABLE: &str = "history_unreadable";
+    /// A conversation could not be stored in the project.
+    pub const HISTORY_WRITE_FAILED: &str = "history_write_failed";
+    /// The archived conversation does not exist (or is not one).
+    pub const HISTORY_NOT_FOUND: &str = "history_not_found";
 }
 
 /// An error of the AI integration with a stable `code`.

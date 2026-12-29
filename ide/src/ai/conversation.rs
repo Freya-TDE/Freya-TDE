@@ -128,6 +128,46 @@ impl Conversation {
         }
     }
 
+    /// Goes on with a stored conversation (see [`super::history`]). Tool
+    /// calls that never got their result (Freya TDE was closed while they
+    /// waited) are answered with an error, so every provider accepts the
+    /// history.
+    pub fn restore(
+        system: String,
+        permission: AiPermission,
+        mut history: Vec<Message>,
+        usage: Usage,
+    ) -> Self {
+        let open: Vec<(String, String)> = history
+            .last()
+            .filter(|m| m.role == Role::Assistant)
+            .map(|m| {
+                m.tool_calls()
+                    .map(|(id, name, _)| (id.to_owned(), name.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !open.is_empty() {
+            history.push(Message {
+                role: Role::User,
+                parts: open
+                    .into_iter()
+                    .map(|(id, name)| Part::ToolResult {
+                        id,
+                        name,
+                        content: "Freya TDE was closed before this tool ran; it did not run."
+                            .into(),
+                        is_error: true,
+                    })
+                    .collect(),
+            });
+        }
+        let mut conversation = Self::new(system, permission);
+        conversation.history = history;
+        conversation.usage = usage;
+        conversation
+    }
+
     pub fn history(&self) -> &[Message] {
         &self.history
     }
@@ -161,6 +201,16 @@ impl Conversation {
     pub fn say(&mut self, text: &str) {
         self.abort("Der Entwickler hat stattdessen etwas Neues geschrieben.");
         self.steps = 0;
+        // Blieb die letzte Nachricht unbeantwortet (abgebrochen, Freya beendet),
+        // kommt der neue Text dazu: zwei Nutzer-Nachrichten hintereinander
+        // nimmt nicht jeder Anbieter an.
+        if let Some(last) = self.history.last_mut()
+            && last.role == Role::User
+            && last.parts.iter().all(|p| matches!(p, Part::Text { .. }))
+        {
+            last.parts.push(Part::Text { text: text.into() });
+            return;
+        }
         self.history.push(Message::user(text));
     }
 
@@ -564,6 +614,40 @@ mod tests {
             },
             model: String::new(),
         }
+    }
+
+    #[test]
+    fn restore_answers_open_tool_calls_and_merges_unanswered_text() {
+        let call = Message {
+            role: Role::Assistant,
+            parts: vec![Part::ToolCall {
+                id: "c1".into(),
+                name: "project_info".into(),
+                input: json!({}),
+                signature: None,
+            }],
+        };
+        let mut c = Conversation::restore(
+            String::new(),
+            AiPermission::Preview,
+            vec![Message::user("Hallo"), call],
+            Usage {
+                input_tokens: 5,
+                output_tokens: 7,
+            },
+        );
+        assert_eq!(c.usage().output_tokens, 7);
+        let last = c.history().last().unwrap();
+        assert!(matches!(
+            &last.parts[0],
+            Part::ToolResult { id, is_error: true, .. } if id == "c1"
+        ));
+        c.say("Weiter");
+        assert_eq!(c.history().len(), 4);
+        // Unbeantworteter Text: der neue kommt in dieselbe Nachricht.
+        c.say("Noch etwas");
+        assert_eq!(c.history().len(), 4);
+        assert_eq!(c.history()[3].parts.len(), 2);
     }
 
     fn results(c: &Conversation) -> Vec<(String, String, bool)> {

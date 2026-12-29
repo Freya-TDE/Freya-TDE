@@ -3,6 +3,13 @@
 //! project, its proposals with preview, the active skills and the input.
 //! Dockable as a tab like structure and object inspector.
 //!
+//! Every AI (profile) has its own conversation per project, stored locally
+//! in the project after every round ([`crate::ai::history`]) and continued
+//! when the project is opened again. Switching the AI shows its
+//! conversation; the others go on in the background. "Gespräch ▾" starts a
+//! new one (the old one goes into the archive), hands the conversation over
+//! to another AI or brings back an earlier one.
+//!
 //! The logic is [`crate::ai`]: requests go to a worker thread, tools run
 //! here on the [`Session`] (same commands and undo as the designer), cargo
 //! runs in the background.
@@ -12,6 +19,7 @@
 
 use crate::tr;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -19,6 +27,7 @@ use rncl::prelude::*;
 use ruf::dialog;
 
 use super::{Ide, with, with0};
+use crate::ai::history::{self, Archived, History, SavedConversation};
 use crate::ai::skills::SkillOrigin;
 use crate::ai::{
     self, AiError, ChatResponse, Client, Conversation, Decision, Event, ModelInfo, Proposal,
@@ -28,14 +37,15 @@ use crate::desktop::window;
 use crate::session::{Changes, Session};
 use crate::settings::{AiPermission, Settings};
 
-/// Results of the background work.
+/// Results of the background work. The first field names the profile
+/// whose conversation asked.
 pub enum AiDone {
     /// A piece of the answer's text arrived (request generation, text).
-    Text(u64, String),
+    Text(String, u64, String),
     /// The model answered (request generation, answer).
-    Chat(u64, Result<ChatResponse, AiError>),
+    Chat(String, u64, Result<ChatResponse, AiError>),
     /// A cargo run finished (generation, call id, report).
-    Run(u64, String, Result<String, String>),
+    Run(String, u64, String, Result<String, String>),
     /// "Abrufen" in the settings window answered (request number, models).
     Models(u64, Result<Vec<ModelInfo>, AiError>),
 }
@@ -46,27 +56,64 @@ const GAP: i32 = 6;
 /// How often streamed text is shown.
 const STREAM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(80);
 
-/// State of the conversation shown in the window.
+/// The conversation of one AI (profile) in the project.
 #[derive(Default)]
-pub struct AiState {
+struct Chat {
     conversation: Option<Conversation>,
-    skills: SkillTable,
-    /// The project conversation and skills belong to (its `.ptdr`).
-    project: Option<PathBuf>,
-    loaded: bool,
+    /// Creation time, title and CLI session of the stored conversation.
+    saved: Option<SavedConversation>,
+    /// The text of the window for this conversation.
+    transcript: String,
+    status: String,
     busy: bool,
     /// Counts requests; answers of an older (cancelled) one are dropped.
     generation: u64,
     /// Text of the running request already shown (streaming).
     streamed: String,
     shown_events: usize,
+    /// The waiting proposals with the developer's decision so far.
+    decisions: Vec<(Proposal, Option<bool>)>,
+    /// The stored file could not be read: never overwrite it.
+    unreadable: bool,
+}
+
+impl Chat {
+    fn idle(&self) -> bool {
+        !self.busy && self.decisions.is_empty()
+    }
+}
+
+/// State of the AI window: the conversations of the project per profile.
+#[derive(Default)]
+pub struct AiState {
+    chats: HashMap<String, Chat>,
+    /// The profile whose conversation the window shows.
+    visible: Option<String>,
+    skills: SkillTable,
+    /// The project conversations and skills belong to (its `.ptdr`).
+    project: Option<PathBuf>,
+    /// Folder of the saved project (conversations are stored there).
+    project_dir: Option<PathBuf>,
+    loaded: bool,
     /// Profile and permission chosen while the project is unsaved.
     profile: Option<String>,
     permission: Option<AiPermission>,
-    /// The waiting proposals with the developer's decision so far.
-    decisions: Vec<(Proposal, Option<bool>)>,
     /// Names of the profiles in the drop-down (same order).
     profile_names: Vec<String>,
+    /// Earlier conversations of the visible AI ("Gespräch ▾").
+    archived: Vec<Archived>,
+    /// Other profiles offered for "Übergeben an".
+    hand_over: Vec<String>,
+}
+
+impl AiState {
+    fn current(&self) -> Option<&Chat> {
+        self.visible.as_ref().and_then(|p| self.chats.get(p))
+    }
+
+    fn decisions(&self) -> &[(Proposal, Option<bool>)] {
+        self.current().map_or(&[], |c| c.decisions.as_slice())
+    }
 }
 
 pub struct AiWindow {
@@ -119,8 +166,8 @@ impl AiWindow {
         let permission = RnclComboBox::new(p);
         permission.set_items(&AiPermission::ALL.map(AiPermission::label));
         permission.widget().set_tool_tip(&tr!("ai.permission_tip"));
-        let new_chat = RnclButton::new(p, &tr!("ai.new"));
-        new_chat.widget().set_tool_tip(&tr!("menu.ai.new"));
+        let new_chat = RnclButton::new(p, &tr!("ai.conversation"));
+        new_chat.widget().set_tool_tip(&tr!("ai.conversation_tip"));
         let skills = RnclLabel::new(p, "");
         let approve_skills = RnclButton::new(p, &tr!("ai.project_skills"));
         approve_skills
@@ -182,7 +229,7 @@ impl AiWindow {
     }
 
     fn deciding(&self) -> bool {
-        !self.state.borrow().decisions.is_empty()
+        !self.state.borrow().decisions().is_empty()
     }
 
     /// Lays out the content of the pane (`w` × `h`).
@@ -310,23 +357,37 @@ impl AiWindow {
             .iter()
             .map(|p| p.name.clone())
             .collect();
-        let items: Vec<String> = settings
-            .ai
-            .profiles
-            .iter()
-            .map(|p| {
-                if p.model.is_empty() {
-                    format!("{} ({})", p.name, p.provider.label())
-                } else {
-                    format!("{} – {}", p.name, p.model)
-                }
-            })
-            .collect();
+        let current = ide.ai_profile();
+        let items: Vec<String> = {
+            let state = self.state.borrow();
+            settings
+                .ai
+                .profiles
+                .iter()
+                .map(|p| {
+                    let mut item = if p.model.is_empty() {
+                        format!("{} ({})", p.name, p.provider.label())
+                    } else {
+                        format!("{} – {}", p.name, p.model)
+                    };
+                    // Was die anderen KIs im Hintergrund tun.
+                    if current.as_deref() != Some(p.name.as_str())
+                        && let Some(chat) = state.chats.get(&p.name)
+                    {
+                        if !chat.decisions.is_empty() {
+                            item.push_str(&tr!("ai.marker_waiting"));
+                        } else if chat.busy {
+                            item.push_str(&tr!("ai.marker_busy"));
+                        }
+                    }
+                    item
+                })
+                .collect()
+        };
         drop(settings);
         if self.profile.items() != items {
             self.profile.set_items(&items);
         }
-        let current = ide.ai_profile();
         let index = current
             .as_deref()
             .and_then(|c| names.iter().position(|n| n == c))
@@ -370,8 +431,8 @@ impl AiWindow {
                 .join("\n"),
         );
         self.approve_skills.widget().set_enabled(pending > 0);
-        let busy = state.busy;
-        let deciding = !state.decisions.is_empty();
+        let busy = state.current().is_some_and(|c| c.busy);
+        let deciding = !state.decisions().is_empty();
         drop(state);
         self.send
             .widget()
@@ -385,7 +446,7 @@ impl AiWindow {
     fn fill_proposals(&self) {
         let state = self.state.borrow();
         let items: Vec<String> = state
-            .decisions
+            .decisions()
             .iter()
             .map(|(p, d)| {
                 let mark = match d {
@@ -415,7 +476,7 @@ impl AiWindow {
             .and_then(|i| {
                 self.state
                     .borrow()
-                    .decisions
+                    .decisions()
                     .get(i)
                     .map(|(p, _)| p.preview.clone())
             })
@@ -493,7 +554,7 @@ impl Ide {
     /// Fenster → KI.
     pub fn show_ai(&self) {
         self.ai_prepare();
-        self.ai_window.refresh(self);
+        self.ai_show_chat();
         self.show_window(window::AI);
         self.ai_window.input.widget().focus();
     }
@@ -542,8 +603,8 @@ impl Ide {
         true
     }
 
-    /// Chooses the AI for the conversation (drop-down); remembered for the
-    /// project. The conversation goes on with the new one.
+    /// Chooses the AI (drop-down); remembered for the project. The window
+    /// shows the conversation of the chosen AI; the others go on.
     pub fn set_ai_profile(&self, name: &str) -> Result<(), String> {
         if self.settings.borrow().ai.profile(name).is_none() {
             return Err(format!("unbekanntes KI-Profil „{name}“"));
@@ -557,14 +618,11 @@ impl Ide {
         if !stored {
             self.ai_window.state.borrow_mut().profile = Some(name.to_owned());
         }
-        if self.ai_window.state.borrow().conversation.is_some() {
-            self.ai_window.log(&format!("— KI: {name} —"));
-        }
-        self.ai_window.refresh(self);
+        self.ai_show_chat();
         Ok(())
     }
 
-    /// Sets what the AI may do in the project (drop-down).
+    /// Sets what the AI may do in the project (drop-down); for every AI.
     pub fn set_ai_permission(&self, permission: AiPermission) {
         let stored = self.ai_store_settings(|s, p| {
             if permission == AiPermission::default() {
@@ -576,8 +634,10 @@ impl Ide {
         if !stored {
             self.ai_window.state.borrow_mut().permission = Some(permission);
         }
-        if let Some(c) = self.ai_window.state.borrow_mut().conversation.as_mut() {
-            c.permission = permission;
+        for chat in self.ai_window.state.borrow_mut().chats.values_mut() {
+            if let Some(c) = chat.conversation.as_mut() {
+                c.permission = permission;
+            }
         }
         self.ai_window.refresh(self);
     }
@@ -604,7 +664,8 @@ impl Ide {
     }
 
     /// Loads the skills for the current project and starts over when the
-    /// project changed.
+    /// project changed (the conversations are stored already; the new
+    /// project's ones are loaded when shown).
     pub(super) fn ai_prepare(&self) {
         let project = self.ai_project();
         let changed = {
@@ -614,118 +675,398 @@ impl Ide {
         if !changed {
             return;
         }
+        let project_dir = project.as_ref().and(self.session().project_dir());
         let mut skills = SkillTable::trusted();
-        if let (Some(ptdr), Some(dir)) = (&project, self.session().project_dir()) {
+        if let (Some(ptdr), Some(dir)) = (&project, &project_dir) {
             let approved = self.settings.borrow().ai.approved_skills(ptdr);
-            skills.load_project(&dir, &approved);
+            skills.load_project(dir, &approved);
         }
-        let had = {
+        {
             let mut state = self.ai_window.state.borrow_mut();
-            let had = state.conversation.is_some();
-            state.generation += 1;
             *state = AiState {
                 skills,
                 project,
+                project_dir,
                 loaded: true,
-                generation: state.generation,
                 profile: state.profile.take(),
                 permission: state.permission.take(),
                 ..AiState::default()
             };
-            had
-        };
-        if had {
-            self.ai_window.transcript.set_text("");
-            self.ai_window.fill_proposals();
         }
+        self.ai_show_chat();
     }
 
-    /// Starts a new conversation (button "Neu").
-    pub fn ai_new_conversation(&self) {
-        {
-            let mut state = self.ai_window.state.borrow_mut();
-            state.generation += 1;
-            state.conversation = None;
-            state.busy = false;
-            state.decisions.clear();
-            state.shown_events = 0;
+    /// The conversations of the project on disk (saved projects only).
+    fn ai_history(&self) -> Option<History> {
+        self.ai_window
+            .state
+            .borrow()
+            .project_dir
+            .as_ref()
+            .map(History::new)
+    }
+
+    /// Makes sure the conversation of `profile` is loaded (from the
+    /// project, if stored there).
+    fn ai_load_chat(&self, profile: &str) {
+        if self.ai_window.state.borrow().chats.contains_key(profile) {
+            return;
         }
-        self.ai_window.transcript.set_text("");
-        self.ai_window.status.set_text("");
+        let mut chat = Chat::default();
+        if let Some(history) = self.ai_history() {
+            match history.load(profile) {
+                Ok(Some(saved)) => {
+                    let mut conversation = Conversation::restore(
+                        String::new(),
+                        self.ai_permission(),
+                        saved.messages.clone(),
+                        saved.usage,
+                    );
+                    conversation.defer_runs = true;
+                    chat.shown_events = conversation.events().len();
+                    chat.conversation = Some(conversation);
+                    chat.transcript = saved.transcript.clone();
+                    chat.status = tr!("ai.resumed", date = history::format_time(saved.updated));
+                    chat.saved = Some(saved);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    chat.unreadable = true;
+                    chat.status = format!("{} ({})", e.detail, e.code);
+                }
+            }
+        }
+        self.ai_window
+            .state
+            .borrow_mut()
+            .chats
+            .insert(profile.to_owned(), chat);
+    }
+
+    /// Shows the conversation of the chosen AI in the window.
+    fn ai_show_chat(&self) {
+        let profile = self.ai_profile();
+        if let Some(p) = &profile {
+            self.ai_load_chat(p);
+        }
+        let (transcript, status) = {
+            let mut state = self.ai_window.state.borrow_mut();
+            state.visible = profile;
+            state
+                .current()
+                .map(|c| (c.transcript.clone(), c.status.clone()))
+                .unwrap_or_default()
+        };
+        self.ai_window.transcript.set_text(&transcript);
+        self.ai_window.scroll_down();
+        self.ai_window.status.set_text(&status);
         self.ai_window.fill_proposals();
         self.ai_window.refresh(self);
     }
 
-    /// Sends a message to the AI (in the background).
+    fn ai_is_visible(&self, profile: &str) -> bool {
+        self.ai_window.state.borrow().visible.as_deref() == Some(profile)
+    }
+
+    /// Runs `f` on the (loaded) conversation of `profile`.
+    fn ai_chat<R>(&self, profile: &str, f: impl FnOnce(&mut Chat) -> R) -> R {
+        self.ai_load_chat(profile);
+        let mut state = self.ai_window.state.borrow_mut();
+        f(state.chats.get_mut(profile).expect("loaded"))
+    }
+
+    /// A line in the transcript of `profile`.
+    fn ai_log(&self, profile: &str, line: &str) {
+        self.ai_chat(profile, |c| {
+            if !c.transcript.is_empty() {
+                c.transcript.push('\n');
+            }
+            c.transcript.push_str(line);
+        });
+        if self.ai_is_visible(profile) {
+            self.ai_window.log(line);
+        }
+    }
+
+    /// Appends `piece` to the last line of `profile`'s transcript.
+    fn ai_append(&self, profile: &str, piece: &str) {
+        self.ai_chat(profile, |c| c.transcript.push_str(piece));
+        if self.ai_is_visible(profile) {
+            self.ai_window.append(piece);
+        }
+    }
+
+    fn ai_set_status(&self, profile: &str, text: &str) {
+        self.ai_chat(profile, |c| c.status = text.to_owned());
+        if self.ai_is_visible(profile) {
+            self.ai_window.status.set_text(text);
+        }
+    }
+
+    /// Stores the conversation of `profile` in the project (saved projects
+    /// only; an unreadable file is never overwritten).
+    fn ai_save(&self, profile: &str) {
+        let Some(history) = self.ai_history() else {
+            return;
+        };
+        let saved = self.ai_chat(profile, |c| {
+            if c.unreadable {
+                return None;
+            }
+            let conversation = c.conversation.as_ref()?;
+            let saved = c
+                .saved
+                .get_or_insert_with(|| SavedConversation::new(profile));
+            if saved.title.is_empty()
+                && let Some(first) = conversation
+                    .history()
+                    .iter()
+                    .find(|m| m.role == ai::Role::User && !m.text().trim().is_empty())
+            {
+                saved.title = history::title_of(&first.text());
+            }
+            saved.messages = conversation.history().to_vec();
+            saved.usage = conversation.usage();
+            saved.transcript = c.transcript.clone();
+            Some(saved.clone())
+        });
+        if let Some(saved) = saved
+            && let Err(e) = history.save(&saved)
+        {
+            self.ai_set_status(profile, &format!("{} ({})", e.detail, e.code));
+        }
+    }
+
+    /// Starts a new conversation with the chosen AI ("Neues Gespräch"); the
+    /// old one goes into the project's archive.
+    pub fn ai_new_conversation(&self) {
+        let Some(profile) = self.ai_profile() else {
+            return;
+        };
+        let unreadable = self.ai_chat(&profile, |c| c.unreadable);
+        if !unreadable
+            && let Some(history) = self.ai_history()
+            && let Err(e) = history.archive(&profile)
+        {
+            self.ai_set_status(&profile, &format!("{} ({})", e.detail, e.code));
+            return;
+        }
+        self.ai_window
+            .state
+            .borrow_mut()
+            .chats
+            .insert(profile, Chat::default());
+        self.ai_show_chat();
+    }
+
+    /// Hands the conversation of the chosen AI over to `target`, which goes
+    /// on with it (its own conversation goes into the archive) and becomes
+    /// the chosen AI.
+    pub fn ai_hand_over(&self, target: &str) -> Result<(), String> {
+        let source = self.ai_profile().ok_or_else(|| tr!("ai.no_profile"))?;
+        if source == target {
+            return Ok(());
+        }
+        if self.settings.borrow().ai.profile(target).is_none() {
+            return Err(format!("unbekanntes KI-Profil „{target}“"));
+        }
+        let (messages, transcript) = self.ai_chat(&source, |c| {
+            if !c.idle() {
+                return Err(tr!("ai.busy"));
+            }
+            let conversation = c
+                .conversation
+                .as_ref()
+                .ok_or_else(|| tr!("ai.no_conversation"))?;
+            Ok((conversation.history().to_vec(), c.transcript.clone()))
+        })?;
+        if !self.ai_chat(target, |c| c.idle()) {
+            return Err(tr!("ai.busy"));
+        }
+        if let Some(history) = self.ai_history() {
+            history
+                .archive(target)
+                .map_err(|e| format!("{} ({})", e.detail, e.code))?;
+        }
+        let mut conversation = Conversation::restore(
+            String::new(),
+            self.ai_permission(),
+            messages,
+            ai::Usage::default(),
+        );
+        conversation.defer_runs = true;
+        let mut saved = SavedConversation::new(target);
+        saved.title = self
+            .ai_chat(&source, |c| c.saved.as_ref().map(|s| s.title.clone()))
+            .unwrap_or_default();
+        let note = tr!("ai.handed_over", from = source.as_str());
+        let chat = Chat {
+            shown_events: conversation.events().len(),
+            conversation: Some(conversation),
+            saved: Some(saved),
+            transcript: if transcript.is_empty() {
+                note.clone()
+            } else {
+                format!("{transcript}\n{note}")
+            },
+            ..Chat::default()
+        };
+        self.ai_window
+            .state
+            .borrow_mut()
+            .chats
+            .insert(target.to_owned(), chat);
+        self.ai_save(target);
+        self.set_ai_profile(target)
+    }
+
+    /// The earlier conversations of the chosen AI, newest first.
+    pub fn ai_archived(&self) -> Vec<Archived> {
+        match (self.ai_history(), self.ai_profile()) {
+            (Some(history), Some(profile)) => history.archived(&profile),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Brings back an earlier conversation of the chosen AI; the running
+    /// one goes into the archive.
+    pub fn ai_restore(&self, path: &Path) -> Result<(), String> {
+        let profile = self.ai_profile().ok_or_else(|| tr!("ai.no_profile"))?;
+        let history = self.ai_history().ok_or_else(|| tr!("ai.unsaved_project"))?;
+        if !self.ai_chat(&profile, |c| c.idle()) {
+            return Err(tr!("ai.busy"));
+        }
+        history
+            .restore(&profile, path)
+            .map_err(|e| format!("{} ({})", e.detail, e.code))?;
+        self.ai_window.state.borrow_mut().chats.remove(&profile);
+        self.ai_show_chat();
+        Ok(())
+    }
+
+    /// "Gespräch ▾": new conversation, hand over, earlier conversations.
+    fn ai_conversation_menu(&self) {
+        let current = self.ai_profile();
+        let others: Vec<String> = self
+            .settings
+            .borrow()
+            .ai
+            .profiles
+            .iter()
+            .map(|p| p.name.clone())
+            .filter(|n| Some(n) != current.as_ref())
+            .collect();
+        let archived = self.ai_archived();
+        let mut hand_over = Menu::new();
+        if others.is_empty() {
+            hand_over = hand_over.disabled_item("ai.none", &tr!("ai.no_other_ai"));
+        }
+        for (i, name) in others.iter().enumerate() {
+            hand_over = hand_over.item(&format!("ai.hand_over:{i}"), name, None);
+        }
+        let mut earlier = Menu::new();
+        if archived.is_empty() {
+            earlier = earlier.disabled_item("ai.none", &tr!("ai.no_earlier"));
+        }
+        for (i, a) in archived.iter().enumerate() {
+            let title = if a.title.is_empty() {
+                tr!("ai.untitled")
+            } else {
+                a.title.clone()
+            };
+            earlier = earlier.item(
+                &format!("ai.restore:{i}"),
+                &format!("{} – {title}", history::format_time(a.updated)),
+                None,
+            );
+        }
+        let menu = Menu::new()
+            .item("ai.new", &tr!("menu.ai.new"), None)
+            .submenu(&tr!("ai.hand_over"), hand_over)
+            .submenu(&tr!("ai.earlier"), earlier);
+        {
+            let mut state = self.ai_window.state.borrow_mut();
+            state.archived = archived;
+            state.hand_over = others;
+        }
+        let button = self.ai_window.new_chat.widget();
+        button.popup_menu(&menu, 0, button.size().height);
+    }
+
+    /// Sends a message to the chosen AI (in the background).
     pub fn ai_send(&self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() {
             return Err(tr!("ai.empty_message"));
         }
         self.ai_prepare();
-        {
-            let state = self.ai_window.state.borrow();
-            if state.busy {
+        let profile = self.ai_profile().ok_or_else(|| tr!("ai.no_profile"))?;
+        self.ai_chat(&profile, |c| {
+            if c.busy {
                 return Err(tr!("ai.busy"));
             }
-            if !state.decisions.is_empty() {
+            if !c.decisions.is_empty() {
                 return Err(tr!("ai.decide_first"));
             }
-        }
-        let client = self.ai_client()?;
+            Ok(())
+        })?;
+        let client = self.ai_client_for(&profile)?;
         let permission = self.ai_permission();
-        {
-            let mut state = self.ai_window.state.borrow_mut();
-            let conversation = state.conversation.get_or_insert_with(|| {
+        self.ai_chat(&profile, |c| {
+            let conversation = c.conversation.get_or_insert_with(|| {
                 let mut c = Conversation::new(String::new(), permission);
                 c.defer_runs = true;
                 c
             });
             conversation.permission = permission;
             conversation.say(text);
-        }
+        });
         if let Some(warning) = client.warning() {
-            self.ai_window
-                .log(&format!("Fehler: {} ({})", warning.detail, warning.code));
+            self.ai_log(
+                &profile,
+                &format!("Fehler: {} ({})", warning.detail, warning.code),
+            );
         }
-        self.ai_window.log(&format!("Du: {text}"));
+        self.ai_log(&profile, &format!("Du: {text}"));
         self.ai_window.input.set_text("");
-        self.ai_log_events();
-        self.ai_request(client);
+        self.ai_log_events(&profile);
+        self.ai_save(&profile);
+        self.ai_request(&profile, client);
         Ok(())
     }
 
-    fn ai_client(&self) -> Result<Client, String> {
-        let name = self.ai_profile().ok_or_else(|| tr!("ai.no_profile"))?;
+    fn ai_client_for(&self, name: &str) -> Result<Client, String> {
         let settings = self.settings.borrow();
-        Client::from_settings(&settings, &name, self.secrets.borrow().as_ref())
+        Client::from_settings(&settings, name, self.secrets.borrow().as_ref())
             .map_err(|e| format!("{} ({})", e.detail, e.code))
     }
 
     /// Sends the conversation's next request in a worker thread.
-    fn ai_request(&self, client: Client) {
+    fn ai_request(&self, profile: &str, client: Client) {
         let Some(sender) = self.ai_results.borrow().clone() else {
             return;
         };
         let permission = self.ai_permission();
-        let (request, generation) = {
+        let system = {
             let session = self.session();
-            let mut state = self.ai_window.state.borrow_mut();
-            let system = ai::system_prompt(&*session, permission, &state.skills);
-            let skills = state.skills.clone();
-            let Some(conversation) = state.conversation.as_mut() else {
-                return;
-            };
+            let state = self.ai_window.state.borrow();
+            ai::system_prompt(&*session, permission, &state.skills)
+        };
+        let skills = self.ai_window.state.borrow().skills.clone();
+        let Some((request, generation)) = self.ai_chat(profile, |c| {
+            let conversation = c.conversation.as_mut()?;
             conversation.set_system(system);
             let request = conversation.request(&skills);
-            state.busy = true;
-            state.streamed.clear();
-            (request, state.generation)
+            c.busy = true;
+            c.streamed.clear();
+            c.generation += 1;
+            Some((request, c.generation))
+        }) else {
+            return;
         };
-        self.ai_window
-            .status
-            .set_text(&format!("{} denkt …", client.model()));
+        self.ai_set_status(profile, &format!("{} denkt …", client.model()));
         self.ai_window.refresh(self);
+        let profile = profile.to_owned();
         std::thread::spawn(move || {
             // Text höchstens alle 80 ms ans Fenster, damit es flüssig bleibt.
             let mut pending = String::new();
@@ -733,57 +1074,67 @@ impl Ide {
             let result = client.chat_stream(&request, &mut |piece| {
                 pending.push_str(piece);
                 if last.elapsed() >= STREAM_INTERVAL {
-                    sender.send(AiDone::Text(generation, std::mem::take(&mut pending)));
+                    sender.send(AiDone::Text(
+                        profile.clone(),
+                        generation,
+                        std::mem::take(&mut pending),
+                    ));
                     last = std::time::Instant::now();
                 }
             });
             if !pending.is_empty() {
-                sender.send(AiDone::Text(generation, pending));
+                sender.send(AiDone::Text(profile.clone(), generation, pending));
             }
-            sender.send(AiDone::Chat(generation, result));
+            sender.send(AiDone::Chat(profile, generation, result));
         });
+    }
+
+    /// Is `generation` still the running request of `profile`?
+    fn ai_current_request(&self, profile: &str, generation: u64) -> bool {
+        self.ai_window
+            .state
+            .borrow()
+            .chats
+            .get(profile)
+            .is_some_and(|c| c.generation == generation)
     }
 
     /// Background work finished.
     pub(super) fn ai_done(&self, done: AiDone) {
         match done {
-            AiDone::Text(generation, piece) => {
-                let first = {
-                    let mut state = self.ai_window.state.borrow_mut();
-                    if generation != state.generation {
-                        return;
-                    }
+            AiDone::Text(profile, generation, piece) => {
+                if !self.ai_current_request(&profile, generation) {
+                    return;
+                }
+                let first = self.ai_chat(&profile, |c| {
                     // Leerraum am Anfang erst zeigen, wenn Text folgt.
-                    let first = state.streamed.trim().is_empty();
-                    state.streamed.push_str(&piece);
-                    if state.streamed.trim().is_empty() {
-                        return;
+                    let first = c.streamed.trim().is_empty();
+                    c.streamed.push_str(&piece);
+                    if c.streamed.trim().is_empty() {
+                        return None;
                     }
-                    first
-                };
-                if first {
-                    let text = self
-                        .ai_window
-                        .state
-                        .borrow()
-                        .streamed
-                        .trim_start()
-                        .to_owned();
-                    self.ai_window.log(&format!("KI: {text}"));
-                } else {
-                    self.ai_window.append(&piece);
+                    Some(first.then(|| c.streamed.trim_start().to_owned()))
+                });
+                match first {
+                    None => {}
+                    Some(Some(text)) => self.ai_log(&profile, &format!("KI: {text}")),
+                    Some(None) => self.ai_append(&profile, &piece),
                 }
             }
-            AiDone::Chat(generation, result) => {
-                let streamed = {
-                    let mut state = self.ai_window.state.borrow_mut();
-                    if generation != state.generation {
-                        return;
+            AiDone::Chat(profile, generation, result) => {
+                if !self.ai_current_request(&profile, generation) {
+                    return;
+                }
+                let streamed = self.ai_chat(&profile, |c| {
+                    c.busy = false;
+                    let streamed = !std::mem::take(&mut c.streamed).trim().is_empty();
+                    if streamed {
+                        let trimmed = c.transcript.trim_end().len();
+                        c.transcript.truncate(trimmed);
                     }
-                    state.busy = false;
-                    !std::mem::take(&mut state.streamed).trim().is_empty()
-                };
-                if streamed {
+                    streamed
+                });
+                if streamed && self.ai_is_visible(&profile) {
                     let text = self.ai_window.transcript.text();
                     if text.trim_end().len() != text.len() {
                         self.ai_window.transcript.set_text(text.trim_end());
@@ -793,43 +1144,50 @@ impl Ide {
                     Ok(response) => {
                         let text = response.text();
                         if !streamed && !text.trim().is_empty() {
-                            self.ai_window.log(&format!("KI: {}", text.trim()));
+                            self.ai_log(&profile, &format!("KI: {}", text.trim()));
                         }
-                        let turn = self.ai_with_workspace(|c, ws, skills| {
+                        let turn = self.ai_with_workspace(&profile, |c, ws, skills| {
                             c.receive(response, ws, skills)
                                 .map_err(|e| format!("{} ({})", e.detail, e.code))
                         });
-                        self.ai_turn(turn);
+                        self.ai_turn(&profile, turn);
                     }
                     Err(e) => {
-                        self.ai_window
-                            .log(&format!("Fehler: {} ({})", e.detail, e.code));
-                        self.ai_window.status.set_text("");
+                        self.ai_log(&profile, &format!("Fehler: {} ({})", e.detail, e.code));
+                        self.ai_set_status(&profile, "");
+                        self.ai_save(&profile);
                         self.ai_window.refresh(self);
                     }
                 }
             }
-            AiDone::Run(generation, call_id, result) => {
-                if generation != self.ai_window.state.borrow().generation {
+            AiDone::Run(profile, generation, call_id, result) => {
+                if !self.ai_current_request(&profile, generation) {
                     return;
                 }
-                self.ai_window.state.borrow_mut().busy = false;
-                let turn = self.ai_with_workspace(|c, _, _| Ok(c.finished(&call_id, result)));
-                self.ai_turn(turn);
+                self.ai_chat(&profile, |c| c.busy = false);
+                let turn =
+                    self.ai_with_workspace(&profile, |c, _, _| Ok(c.finished(&call_id, result)));
+                self.ai_turn(&profile, turn);
             }
             AiDone::Models(request, result) => self.settings_models_done(request, result),
         }
     }
 
-    /// Runs `f` with the conversation and the IDE's workspace, then shows
-    /// what changed (designer, editors, generated code).
+    /// Runs `f` with the conversation of `profile` and the IDE's workspace,
+    /// then shows what changed (designer, editors, generated code).
     fn ai_with_workspace(
         &self,
+        profile: &str,
         f: impl FnOnce(&mut Conversation, &mut dyn Workspace, &SkillTable) -> Result<Turn, String>,
     ) -> Result<Turn, String> {
+        self.ai_load_chat(profile);
         let mut guard = self.ai_window.state.borrow_mut();
         let state = &mut *guard;
-        let Some(conversation) = state.conversation.as_mut() else {
+        let Some(conversation) = state
+            .chats
+            .get_mut(profile)
+            .and_then(|c| c.conversation.as_mut())
+        else {
             return Err(tr!("ai.no_conversation"));
         };
         let mut ws = IdeWorkspace {
@@ -869,15 +1227,15 @@ impl Ide {
         turn
     }
 
-    /// Writes new events of the conversation into the transcript.
-    fn ai_log_events(&self) {
-        let lines: Vec<String> = {
-            let mut state = self.ai_window.state.borrow_mut();
-            let Some(conversation) = state.conversation.as_ref() else {
-                return;
+    /// Writes new events of the conversation of `profile` into its
+    /// transcript.
+    fn ai_log_events(&self, profile: &str) {
+        let lines: Vec<String> = self.ai_chat(profile, |c| {
+            let Some(conversation) = c.conversation.as_ref() else {
+                return Vec::new();
             };
             let events = conversation.events();
-            let start = state.shown_events.min(events.len());
+            let start = c.shown_events.min(events.len());
             let lines = events[start..]
                 .iter()
                 .map(|e| match e {
@@ -899,43 +1257,44 @@ impl Ide {
                     Event::Refused { tool, reason } => format!("  ✗ {tool}: {reason}"),
                 })
                 .collect();
-            state.shown_events = events.len();
+            c.shown_events = events.len();
             lines
-        };
+        });
         for line in lines {
-            self.ai_window.log(&line);
+            self.ai_log(profile, &line);
         }
     }
 
-    /// Goes on after a turn of the conversation.
-    fn ai_turn(&self, turn: Result<Turn, String>) {
-        self.ai_log_events();
+    /// Goes on after a turn of the conversation of `profile`.
+    fn ai_turn(&self, profile: &str, turn: Result<Turn, String>) {
+        self.ai_log_events(profile);
         match turn {
             Err(e) => {
-                self.ai_window.log(&format!("Fehler: {e}"));
-                self.ai_window.status.set_text("");
+                self.ai_log(profile, &format!("Fehler: {e}"));
+                self.ai_set_status(profile, "");
             }
-            Ok(Turn::Continue) => match self.ai_client() {
-                Ok(client) => self.ai_request(client),
-                Err(e) => self.ai_window.log(&format!("Fehler: {e}")),
+            Ok(Turn::Continue) => match self.ai_client_for(profile) {
+                Ok(client) => self.ai_request(profile, client),
+                Err(e) => self.ai_log(profile, &format!("Fehler: {e}")),
             },
             Ok(Turn::Approve { proposals }) => {
-                self.ai_window.state.borrow_mut().decisions =
-                    proposals.into_iter().map(|p| (p, None)).collect();
-                self.ai_window.fill_proposals();
-                self.ai_window.status.set_text(&tr!("ai.check_proposals"));
-                self.show_ai_window_only();
+                self.ai_chat(profile, |c| {
+                    c.decisions = proposals.into_iter().map(|p| (p, None)).collect();
+                });
+                self.ai_set_status(profile, &tr!("ai.check_proposals"));
+                if self.ai_is_visible(profile) {
+                    self.ai_window.fill_proposals();
+                    self.show_ai_window_only();
+                }
             }
-            Ok(Turn::Run { proposals }) => self.ai_run(proposals),
+            Ok(Turn::Run { proposals }) => self.ai_run(profile, proposals),
             Ok(Turn::Done { stop, .. }) => {
-                let usage = self
-                    .ai_window
-                    .state
-                    .borrow()
-                    .conversation
-                    .as_ref()
-                    .map(Conversation::usage)
-                    .unwrap_or_default();
+                let usage = self.ai_chat(profile, |c| {
+                    c.conversation
+                        .as_ref()
+                        .map(Conversation::usage)
+                        .unwrap_or_default()
+                });
                 let mut text = tr!(
                     "ai.done",
                     input = usage.input_tokens,
@@ -944,9 +1303,10 @@ impl Ide {
                 if stop == ai::StopReason::MaxTokens {
                     text.push_str(&tr!("ai.truncated"));
                 }
-                self.ai_window.status.set_text(&text);
+                self.ai_set_status(profile, &text);
             }
         }
+        self.ai_save(profile);
         self.ai_window.refresh(self);
     }
 
@@ -956,7 +1316,7 @@ impl Ide {
     }
 
     /// Runs cargo calls of the AI in the background.
-    fn ai_run(&self, proposals: Vec<Proposal>) {
+    fn ai_run(&self, profile: &str, proposals: Vec<Proposal>) {
         let Some(sender) = self.ai_results.borrow().clone() else {
             return;
         };
@@ -964,12 +1324,13 @@ impl Ide {
             return;
         };
         let generation = self.session().generation();
-        let request = {
-            let mut state = self.ai_window.state.borrow_mut();
-            state.busy = true;
-            state.generation
-        };
-        self.ai_window.status.set_text(&tr!("ai.cargo_running"));
+        let request = self.ai_chat(profile, |c| {
+            c.busy = true;
+            c.generation += 1;
+            c.generation
+        });
+        self.ai_set_status(profile, &tr!("ai.cargo_running"));
+        let profile = profile.to_owned();
         std::thread::spawn(move || {
             for p in proposals {
                 let result = match &p.action {
@@ -980,66 +1341,81 @@ impl Ide {
                     }
                     _ => Err("kein Programmaufruf".into()),
                 };
-                sender.send(AiDone::Run(request, p.call_id.clone(), result));
+                sender.send(AiDone::Run(
+                    profile.clone(),
+                    request,
+                    p.call_id.clone(),
+                    result,
+                ));
             }
         });
     }
 
-    /// Cancels the running request or the waiting proposals.
+    /// Cancels the running request or the waiting proposals of the chosen
+    /// AI.
     pub fn ai_cancel(&self) {
-        let had_decisions = {
-            let mut state = self.ai_window.state.borrow_mut();
-            state.generation += 1;
-            state.busy = false;
-            let had = !state.decisions.is_empty();
-            state.decisions.clear();
-            if let Some(c) = state.conversation.as_mut() {
-                c.abort(&tr!("ai.aborted"));
+        let Some(profile) = self.ai_profile() else {
+            return;
+        };
+        let had_decisions = self.ai_chat(&profile, |c| {
+            c.generation += 1;
+            c.busy = false;
+            let had = !c.decisions.is_empty();
+            c.decisions.clear();
+            if let Some(conversation) = c.conversation.as_mut() {
+                conversation.abort(&tr!("ai.aborted"));
             }
             had
-        };
-        self.ai_log_events();
-        self.ai_window.status.set_text("Abgebrochen.");
+        });
+        self.ai_log_events(&profile);
+        self.ai_set_status(&profile, "Abgebrochen.");
         if had_decisions {
             self.ai_window.fill_proposals();
         }
+        self.ai_save(&profile);
         self.ai_window.refresh(self);
     }
 
     /// Decides the selected proposal (`index`, default: the selected one).
     pub fn ai_decide(&self, index: Option<usize>, approve: bool) {
+        let Some(profile) = self.ai_profile() else {
+            return;
+        };
         let index = index
             .or_else(|| usize::try_from(self.ai_window.proposals.current_index()).ok())
             .unwrap_or(0);
-        {
-            let mut state = self.ai_window.state.borrow_mut();
-            let Some(entry) = state.decisions.get_mut(index) else {
-                return;
-            };
+        let next = self.ai_chat(&profile, |c| {
+            let entry = c.decisions.get_mut(index)?;
             entry.1 = Some(approve);
             // Weiter zum nächsten offenen.
-            if let Some(next) = state.decisions.iter().position(|(_, d)| d.is_none()) {
-                drop(state);
-                self.ai_window.proposals.set_current_index(next as i32);
-            }
+            Some(c.decisions.iter().position(|(_, d)| d.is_none()))
+        });
+        let Some(next) = next else {
+            return;
+        };
+        if let Some(next) = next {
+            self.ai_window.proposals.set_current_index(next as i32);
         }
-        self.ai_finish_decisions();
+        self.ai_finish_decisions(&profile);
     }
 
     /// Approves all open proposals.
     pub fn ai_decide_all(&self, approve: bool) {
-        for entry in self.ai_window.state.borrow_mut().decisions.iter_mut() {
-            entry.1.get_or_insert(approve);
-        }
-        self.ai_finish_decisions();
+        let Some(profile) = self.ai_profile() else {
+            return;
+        };
+        self.ai_chat(&profile, |c| {
+            for entry in c.decisions.iter_mut() {
+                entry.1.get_or_insert(approve);
+            }
+        });
+        self.ai_finish_decisions(&profile);
     }
 
     /// Once every proposal is decided, the conversation goes on.
-    fn ai_finish_decisions(&self) {
-        let decisions: Option<Vec<Decision>> = {
-            let state = self.ai_window.state.borrow();
-            state
-                .decisions
+    fn ai_finish_decisions(&self, profile: &str) {
+        let decisions: Option<Vec<Decision>> = self.ai_chat(profile, |c| {
+            c.decisions
                 .iter()
                 .map(|(p, d)| {
                     d.map(|approve| Decision {
@@ -1049,31 +1425,31 @@ impl Ide {
                     })
                 })
                 .collect()
-        };
+        });
         let Some(decisions) = decisions else {
             self.ai_window.fill_proposals();
             return;
         };
-        self.ai_window.state.borrow_mut().decisions.clear();
+        self.ai_chat(profile, |c| c.decisions.clear());
         self.ai_window.fill_proposals();
-        let turn = self.ai_with_workspace(|c, ws, _| Ok(c.decide(&decisions, ws)));
-        self.ai_turn(turn);
+        let turn = self.ai_with_workspace(profile, |c, ws, _| Ok(c.decide(&decisions, ws)));
+        self.ai_turn(profile, turn);
     }
 
-    /// The proposals waiting for a decision (automation).
+    /// The proposals of the chosen AI waiting for a decision (automation).
     pub fn ai_pending(&self) -> Vec<Proposal> {
         self.ai_window
             .state
             .borrow()
-            .decisions
+            .decisions()
             .iter()
             .map(|(p, _)| p.clone())
             .collect()
     }
 
-    /// Is a request or cargo run going on?
+    /// Is a request or cargo run of any AI going on?
     pub fn ai_busy(&self) -> bool {
-        self.ai_window.state.borrow().busy
+        self.ai_window.state.borrow().chats.values().any(|c| c.busy)
     }
 
     /// The transcript of the window (automation).
@@ -1147,6 +1523,34 @@ Die KI folgt ihren Anweisungen. Nur freigeben, wenn du ihnen vertraust:\n\n{}",
     }
 
     pub(super) fn ai_menu(&self, id: &str) {
+        let indexed = |prefix: &str| {
+            id.strip_prefix(prefix)
+                .and_then(|i| i.parse::<usize>().ok())
+        };
+        if let Some(i) = indexed("ai.hand_over:") {
+            let target = self.ai_window.state.borrow().hand_over.get(i).cloned();
+            if let Some(target) = target
+                && let Err(e) = self.ai_hand_over(&target)
+            {
+                self.ai_window.status.set_text(&e);
+            }
+            return;
+        }
+        if let Some(i) = indexed("ai.restore:") {
+            let path = self
+                .ai_window
+                .state
+                .borrow()
+                .archived
+                .get(i)
+                .map(|a| a.path.clone());
+            if let Some(path) = path
+                && let Err(e) = self.ai_restore(&path)
+            {
+                self.ai_window.status.set_text(&e);
+            }
+            return;
+        }
         match id {
             "ai.send" => {
                 let text = self.ai_window.input.text();
@@ -1202,7 +1606,7 @@ pub fn connect(ide: &Rc<Ide>) {
             }
         }));
     w.new_chat
-        .on_clicked(with0(ide, |ide| ide.ai_new_conversation()));
+        .on_clicked(with0(ide, |ide| ide.ai_conversation_menu()));
     w.approve_skills
         .on_clicked(with0(ide, |ide| ide.ai_approve_skills(true)));
     w.send.on_clicked(with0(ide, |ide| ide.ai_menu("ai.send")));

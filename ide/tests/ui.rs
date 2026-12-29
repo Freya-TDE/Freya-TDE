@@ -1619,6 +1619,76 @@ fn main() {
             ide.settings().ai.permissions.get(&created.ptdr),
             Some(&AiPermission::ReadOnly)
         );
+
+        // Jede KI hat ihren Verlauf, nur lokal im Projekt gespeichert.
+        let project_dir = created.ptdr.parent().unwrap().to_path_buf();
+        let history = freya_tde::ai::History::new(&project_dir);
+        let saved = history.load("Lokal B").unwrap().expect("gespeichert");
+        assert_eq!(saved.title, "Füge einen OK-Knopf hinzu");
+        assert!(saved.messages.len() >= 4, "{}", saved.messages.len());
+        assert!(
+            saved.transcript.contains("KI: Erledigt."),
+            "{}",
+            saved.transcript
+        );
+        let ignore = std::fs::read_to_string(project_dir.join(".freya-tde/.gitignore")).unwrap();
+        assert!(ignore.lines().any(|l| l == "*"));
+        ide.ai_choose_profile(0);
+        assert_eq!(ide.ai_profile().as_deref(), Some("Lokal A"));
+        assert!(
+            !ide.ai_transcript().contains("Erledigt."),
+            "eigenes Gespräch: {}",
+            ide.ai_transcript()
+        );
+        ide.ai_choose_profile(1);
+        assert!(ide.ai_transcript().contains("KI: Erledigt."));
+
+        // Übergeben: A macht mit dem Gespräch von B weiter.
+        ide.ai_hand_over("Lokal A").unwrap();
+        assert_eq!(ide.ai_profile().as_deref(), Some("Lokal A"));
+        let transcript = ide.ai_transcript();
+        assert!(
+            transcript.contains("KI: Erledigt.") && transcript.contains("Lokal B —"),
+            "{transcript}"
+        );
+        assert_eq!(
+            history.load("Lokal A").unwrap().unwrap().messages,
+            history.load("Lokal B").unwrap().unwrap().messages
+        );
+        // Neues Gespräch: das alte kommt ins Archiv und lässt sich zurückholen.
+        ide.ai_new_conversation();
+        assert!(
+            ide.ai_transcript().trim().is_empty(),
+            "{}",
+            ide.ai_transcript()
+        );
+        let archived = ide.ai_archived();
+        assert_eq!(archived.len(), 1);
+        assert_eq!(archived[0].title, "Füge einen OK-Knopf hinzu");
+        ide.ai_restore(&archived[0].path).unwrap();
+        assert!(ide.ai_transcript().contains("Lokal B —"));
+        assert!(ide.ai_archived().is_empty());
+        drop(ide);
+
+        // Projekt neu geöffnet: jede KI macht mit ihrem Kontext weiter.
+        let again = freya_tde::Ide::start(None);
+        again.open_project(&created.ptdr);
+        again.show_ai();
+        pump_until(1, || false);
+        assert_eq!(again.ai_profile().as_deref(), Some("Lokal A"));
+        assert!(
+            again.ai_transcript().contains("Lokal B —"),
+            "{}",
+            again.ai_transcript()
+        );
+        again.ai_choose_profile(1);
+        assert!(
+            again
+                .ai_transcript()
+                .contains("Du: Füge einen OK-Knopf hinzu"),
+            "{}",
+            again.ai_transcript()
+        );
         println!("test ai window ... ok");
         passed += 1;
     }

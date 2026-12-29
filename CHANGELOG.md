@@ -11,6 +11,18 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
+### Added
+- AI conversations are kept: every AI (profile) has its own conversation per project, stored after every round
+  and continued when the project is opened again – the AI goes on with its context. Stored only locally in the
+  project in `.freya-tde/`, which carries its own `.gitignore` (`*`), so it is never committed.
+- AI window "Conversation ▾": start a new conversation (the old one goes into the project's archive), hand the
+  conversation over to another AI, or continue an earlier one.
+
+### Changed
+- Switching the AI in the drop-down shows that AI's own conversation instead of continuing the current one with
+  the new AI; the other AIs keep working in the background (the drop-down marks AIs that are working or wait
+  for approval). Handing a conversation over is now an explicit step.
+
 ## [0.5.1] – 2026-12-09
 
 ### Fixed
