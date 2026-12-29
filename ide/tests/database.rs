@@ -202,3 +202,57 @@ fn passwords_are_hidden() {
     assert_eq!(display_url("sqlite://shop.db"), "sqlite://shop.db");
     assert_eq!(display_url("mysql://root@db/shop"), "mysql://root@db/shop");
 }
+
+/// Firebird components become connection URLs; a query uses its connection.
+#[test]
+fn firebird_connection_from_the_project() {
+    let mut services = Form::data_module(name("services"), "gtk4");
+    services
+        .add_component(
+            Component::new(name("server"), TypeRef::pack("firebird", "Connection"))
+                .with("host", "db.local")
+                .with("port", Value::Int(3051))
+                .with("database", "/data/shop.fdb")
+                .with("password", "geheim"),
+        )
+        .unwrap();
+    services
+        .add_component(
+            Component::new(name("local"), TypeRef::pack("firebird", "Connection"))
+                .with("mode", Value::Enum("Embedded".into()))
+                .with("database", "data/shop.fdb"),
+        )
+        .unwrap();
+    services
+        .add_component(
+            Component::new(name("items"), TypeRef::pack("firebird", "Query"))
+                .with("connection", Value::reference(name("local")))
+                .with("sql", Value::Code("\"SELECT id FROM items\"".into())),
+        )
+        .unwrap();
+    let forms = vec![services];
+    assert_eq!(
+        pools(&forms),
+        [path("services::server"), path("services::local")]
+    );
+    let server = connection(&forms, &path("services::server")).unwrap();
+    assert_eq!(server.driver, Driver::Firebird);
+    // Standardwerte des Typs (Nutzer SYSDBA) ergänzt.
+    assert_eq!(
+        server.url,
+        "firebird://SYSDBA:geheim@db.local:3051//data/shop.fdb"
+    );
+    assert!(!freya_tde::database::is_firebird_embedded(&server));
+    let local = connection(&forms, &path("services::items")).unwrap();
+    // Relativ bleibt relativ (der Helfer nimmt `target/debug/` davor).
+    assert_eq!(local.url, "firebird-embedded://data/shop.fdb?user=SYSDBA");
+    assert!(freya_tde::database::is_firebird_embedded(&local));
+    assert_eq!(
+        query_sql(&forms, &path("services::items")).unwrap(),
+        "SELECT id FROM items"
+    );
+    assert_eq!(
+        freya_tde::database::display_url(&server.url),
+        "firebird://SYSDBA:***@db.local:3051//data/shop.fdb"
+    );
+}

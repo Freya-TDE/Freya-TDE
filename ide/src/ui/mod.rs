@@ -84,7 +84,7 @@ fn default_backend(registry: &TypeRegistry) -> &'static str {
 const MAX_COMPLETIONS: usize = 100;
 
 /// Directories searched for component and backend packs.
-fn pack_dirs() -> Vec<PathBuf> {
+pub(super) fn pack_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(list) = std::env::var_os("FREYA_TDE_PACKS") {
         dirs.extend(std::env::split_paths(&list));

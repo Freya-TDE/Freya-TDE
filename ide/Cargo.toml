@@ -47,6 +47,11 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 # Signatur der Skill-Pakete prüfen (Ed25519). / Verify signed skill packs.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
 
+[dev-dependencies]
+# Nur Tests: Tabellen in Firebird anlegen (die IDE selbst hat keinen Datenbanktreiber).
+# Tests only: create tables in Firebird (the IDE itself links no database driver).
+rsfbclient = { version = "0.31.0", default-features = false, features = ["pure_rust"] }
+
 [[test]]
 name = "ui"
 harness = false

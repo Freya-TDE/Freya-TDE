@@ -72,6 +72,8 @@ impl Drop for Process {
 pub struct Database {
     dir: PathBuf,
     program: Option<PathBuf>,
+    /// Firebird runtime for embedded databases (`FREYA_TDE_FIREBIRD`).
+    firebird: Option<PathBuf>,
     process: Option<Process>,
     next: u64,
     timeout: Duration,
@@ -83,6 +85,7 @@ impl Database {
         Self {
             dir: dir.into(),
             program: None,
+            firebird: None,
             process: None,
             next: 1,
             timeout: TIMEOUT,
@@ -99,6 +102,15 @@ impl Database {
         self
     }
 
+    /// The Firebird runtime the helper opens embedded databases with; a
+    /// running helper without it starts again.
+    pub fn set_firebird_runtime(&mut self, root: &Path) {
+        if self.firebird.as_deref() != Some(root) {
+            self.firebird = Some(root.to_path_buf());
+            self.process = None;
+        }
+    }
+
     /// Changes the time limit per request.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
@@ -108,7 +120,11 @@ impl Database {
     fn start(&mut self) -> Result<&mut Process, DbError> {
         if self.process.is_none() {
             let program = self.program.clone().unwrap_or_else(helper_program);
-            let mut child = Command::new(&program)
+            let mut command = Command::new(&program);
+            if let Some(root) = &self.firebird {
+                command.env("FREYA_TDE_FIREBIRD", root);
+            }
+            let mut child = command
                 .no_console()
                 .current_dir(&self.dir)
                 .stdin(Stdio::piped())
@@ -256,6 +272,9 @@ fn unexpected(answer: &Answer) -> DbError {
 /// Type of the SQLx pool and query (pack `sqlx`).
 pub const POOL_TYPE: (&str, &str) = ("sqlx", "Pool");
 pub const QUERY_TYPE: (&str, &str) = ("sqlx", "Query");
+/// Type of the Firebird connection and query (pack `firebird`).
+pub const FIREBIRD_TYPE: (&str, &str) = ("firebird", "Connection");
+pub const FIREBIRD_QUERY_TYPE: (&str, &str) = ("firebird", "Query");
 /// Type of the Redis client and data source (pack `redis`).
 pub const REDIS_CLIENT_TYPE: (&str, &str) = ("redis", "Client");
 pub const REDIS_READ_TYPE: (&str, &str) = ("redis", "Read");
@@ -296,8 +315,10 @@ pub fn pools(forms: &[Form]) -> Vec<ComponentPath> {
         .flat_map(|f| {
             f.elements().into_iter().filter_map(move |e| {
                 let path = ComponentPath::on(f.name.clone(), e.name().clone());
-                (is_type(f, &path, POOL_TYPE) || is_type(f, &path, REDIS_CLIENT_TYPE))
-                    .then_some(path)
+                (is_type(f, &path, POOL_TYPE)
+                    || is_type(f, &path, REDIS_CLIENT_TYPE)
+                    || is_type(f, &path, FIREBIRD_TYPE))
+                .then_some(path)
             })
         })
         .collect()
@@ -336,10 +357,15 @@ pub fn connection(forms: &[Form], path: &ComponentPath) -> Result<Connection, Db
             _ => Err(DbError::new(lookup::NO_POOL, path.to_string())),
         }
     };
-    let pool_path = if is_type(form, path, POOL_TYPE) || is_type(form, path, REDIS_CLIENT_TYPE) {
+    let pool_path = if is_type(form, path, POOL_TYPE)
+        || is_type(form, path, REDIS_CLIENT_TYPE)
+        || is_type(form, path, FIREBIRD_TYPE)
+    {
         path.clone()
     } else if is_type(form, path, QUERY_TYPE) {
         via("pool")?
+    } else if is_type(form, path, FIREBIRD_QUERY_TYPE) {
+        via("connection")?
     } else if is_type(form, path, REDIS_READ_TYPE) {
         via("client")?
     } else {
@@ -351,6 +377,9 @@ pub fn connection(forms: &[Form], path: &ComponentPath) -> Result<Connection, Db
         .element(&pool_path.name)
         .expect("found")
         .component();
+    if is_type(pool_form, &pool_path, FIREBIRD_TYPE) {
+        return firebird_connection(pool, &pool_path);
+    }
     let driver = if is_type(pool_form, &pool_path, REDIS_CLIENT_TYPE) {
         Driver::Redis
     } else {
@@ -366,12 +395,59 @@ pub fn connection(forms: &[Form], path: &ComponentPath) -> Result<Connection, Db
     Ok(Connection { driver, url })
 }
 
+/// The connection of a Firebird `Connection` component (its properties as
+/// a URL, see `tdr_core::schema::firebird_url`).
+fn firebird_connection(
+    component: &tdr_core::Component,
+    path: &ComponentPath,
+) -> Result<Connection, DbError> {
+    let text = |name: &str, default: &str| match component.get(name).map(|v| &v.value) {
+        Some(Value::Text(t)) if !t.trim().is_empty() => t.trim().to_owned(),
+        _ => default.to_owned(),
+    };
+    let database = text("database", "");
+    if database.is_empty() {
+        return Err(DbError::new(lookup::NO_URL, path.to_string()));
+    }
+    let embedded = matches!(
+        component.get("mode").map(|v| &v.value),
+        Some(Value::Enum(m)) if m == "Embedded"
+    );
+    let target = if embedded {
+        tdr_core::schema::FirebirdTarget::Embedded {
+            file: database,
+            user: text("user", "SYSDBA"),
+        }
+    } else {
+        let port = match component.get("port").map(|v| &v.value) {
+            Some(Value::Int(p)) => u16::try_from(*p).unwrap_or(3050),
+            _ => 3050,
+        };
+        tdr_core::schema::FirebirdTarget::Server {
+            host: text("host", "localhost"),
+            port,
+            database,
+            user: text("user", "SYSDBA"),
+            password: text("password", ""),
+        }
+    };
+    Ok(Connection {
+        driver: Driver::Firebird,
+        url: tdr_core::schema::firebird_url(&target),
+    })
+}
+
+/// Is this a connection to an embedded Firebird file (needs the runtime)?
+pub fn is_firebird_embedded(connection: &Connection) -> bool {
+    connection.driver == Driver::Firebird && connection.url.starts_with("firebird-embedded:")
+}
+
 /// The SQL of a query (its `sql` property is a Rust string expression; only
 /// plain literals can be read at design time).
 pub fn query_sql(forms: &[Form], path: &ComponentPath) -> Result<String, DbError> {
     let form =
         find(forms, path).ok_or_else(|| DbError::new(lookup::NOT_FOUND, path.to_string()))?;
-    if !is_type(form, path, QUERY_TYPE) {
+    if !is_type(form, path, QUERY_TYPE) && !is_type(form, path, FIREBIRD_QUERY_TYPE) {
         return Err(DbError::new(lookup::NOT_A_DATABASE, path.to_string()));
     }
     let component = form.element(&path.name).expect("found").component();
@@ -426,7 +502,10 @@ pub fn columns_command(
 ) -> Result<tdr_designer::Command, DbError> {
     let form =
         find(forms, path).ok_or_else(|| DbError::new(lookup::NOT_FOUND, path.to_string()))?;
-    if !is_type(form, path, QUERY_TYPE) && !is_type(form, path, REDIS_READ_TYPE) {
+    if !is_type(form, path, QUERY_TYPE)
+        && !is_type(form, path, FIREBIRD_QUERY_TYPE)
+        && !is_type(form, path, REDIS_READ_TYPE)
+    {
         return Err(DbError::new(lookup::NOT_A_DATABASE, path.to_string()));
     }
     let component = form.element(&path.name).expect("found").component();

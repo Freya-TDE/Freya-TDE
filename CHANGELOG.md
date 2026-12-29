@@ -24,6 +24,11 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   `ServerMode = SuperClassic`, licence texts). `freya-tde --firebird-runtime <program>` does the same for own
   scripts and releases. Linux ships the system's `libtommath`; macOS unpacks the `.pkg` and relocates and re-signs
   its libraries.
+- Firebird in the schema browser: window "Database", "Test connection" and "Take columns from the database" for
+  Firebird connections and queries – tables, views, columns with primary keys, procedures and functions from the
+  system tables, result columns of a statement without running it. Embedded databases are opened with the cached
+  runtime (`ServerMode = SuperClassic`, so the running program may have the same file open) and never created;
+  relative paths start at `target/debug/` like the program's. Firebird older than 5 is refused.
 - AI conversations are kept: every AI (profile) has its own conversation per project, stored after every round
   and continued when the project is opened again – the AI goes on with its context. Stored only locally in the
   project in `.freya-tde/`, which carries its own `.gitignore` (`*`), so it is never committed.

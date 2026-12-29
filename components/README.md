@@ -139,8 +139,11 @@ dürfen dieselbe Datei öffnen) und den Lizenztexten (IPL, IDPL). Für eigene Sk
 verweisen auf `@loader_path` statt auf das Framework und werden neu signiert (braucht die Xcode-Kommandozeilenwerkzeuge);
 ICU lädt Firebird dort relativ zum Arbeitsordner, deshalb wechselt das Programm für das erste Öffnen kurz in die
 Laufzeit. Windows: nur x64.
+Zur Entwurfszeit zeigt das Fenster „Datenbank“ Tabellen, Sichten, Spalten, Prozeduren und Funktionen; „Verbindung
+testen“ und „columns aus Datenbank übernehmen“ gehen über den Helfer `freya-tde-db` (Embedded mit der Laufzeit aus
+dem Cache, die Datei wird nie angelegt, relative Pfade ab `target/debug/`).
 *Firebird 5 and newer only: server (pure Rust, no fbclient) or embedded (runtime in `<program>/firebird`), both as
-`FirebirdPool`; `Query` is a data source with write back.*
+`FirebirdPool`; `Query` is a data source with write back; schema browser through `freya-tde-db`.*
 
 ## Datenquelle für Listen / data source for lists
 

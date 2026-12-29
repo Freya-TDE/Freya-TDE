@@ -21,3 +21,8 @@ sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio
 # Redis (redis-rs, BSD-3-Clause), async auf Tokio.
 redis = { version = "1.8.1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "io-std", "io-util", "time"] }
+# Firebird 5 und neuer (rsfbclient, MIT): Server rein in Rust, Embedded über den
+# nachgeladenen fbclient der Laufzeit, die die IDE nennt (FREYA_TDE_FIREBIRD).
+rsfbclient = { version = "0.31.0", default-features = false, features = ["pure_rust", "dynamic_loading", "chrono"] }
+# Nur für den Typnamen des nachgeladenen Clients. / Only to name the loaded client type.
+rsfbclient-native = { version = "0.31.0", default-features = false, features = ["dynamic_loading"] }

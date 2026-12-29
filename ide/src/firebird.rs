@@ -35,8 +35,8 @@ pub const DIR: &str = "firebird";
 /// Marker in an installed or cached runtime (its version).
 const MARKER: &str = ".freya-firebird";
 /// How Freya TDE prepares a cached runtime; a higher number unpacks it again
-/// (2: macOS libraries relocated).
-const LAYOUT: u32 = 2;
+/// (2: macOS libraries relocated; 3: own firebird.conf in the cache too).
+const LAYOUT: u32 = 3;
 
 /// Stable error codes.
 pub mod codes {
@@ -197,6 +197,10 @@ pub fn ensure(
             format!("{}: no firebird.msg in the package", asset.url),
         ));
     }
+    // Auch im Cache SuperClassic: der Datenbank-Helfer von Freya TDE öffnet
+    // Embedded-Dateien mit dieser Laufzeit, während das Programm sie offen hat.
+    std::fs::write(tmp.join("firebird.conf"), FIREBIRD_CONF)
+        .map_err(|e| unpack_failed(&tmp, &e))?;
     std::fs::write(tmp.join(MARKER), &marker).map_err(|e| unpack_failed(&tmp, &e))?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&tmp, &dir).map_err(|e| unpack_failed(&dir, &e))?;
@@ -909,6 +913,12 @@ mod tests {
         };
         let root = ensure(&table, "test", &dir.join("cache"), &mut fetch).unwrap();
         assert!(root.join("firebird.msg").is_file());
+        assert!(
+            std::fs::read_to_string(root.join("firebird.conf"))
+                .unwrap()
+                .contains("SuperClassic"),
+            "the cache is shared by the helper and the program"
+        );
         // Zweites Mal aus dem Cache, ohne Laden.
         let again = ensure(&table, "test", &dir.join("cache"), &mut fetch).unwrap();
         assert_eq!(root, again);

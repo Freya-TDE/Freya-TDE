@@ -428,14 +428,24 @@ impl InspectorWindow {
             crate::database::REDIS_READ_TYPE.0,
             crate::database::REDIS_READ_TYPE.1,
         );
+        let fb_connection = tdr_core::TypeRef::pack(
+            crate::database::FIREBIRD_TYPE.0,
+            crate::database::FIREBIRD_TYPE.1,
+        );
+        let fb_query = tdr_core::TypeRef::pack(
+            crate::database::FIREBIRD_QUERY_TYPE.0,
+            crate::database::FIREBIRD_QUERY_TYPE.1,
+        );
         let t = |key: &str| tr!(&format!("inspector.db.{key}"));
-        let actions: Vec<(String, String, Option<DbJob>)> = if element_type.as_ref() == Some(&pool)
-        {
+        let is = |types: &[&tdr_core::TypeRef]| {
+            element_type.as_ref().is_some_and(|e| types.contains(&e))
+        };
+        let actions: Vec<(String, String, Option<DbJob>)> = if is(&[&pool, &fb_connection]) {
             vec![
                 (t("connection"), t("test"), Some(DbJob::Test)),
                 (t("schema"), t("window"), None),
             ]
-        } else if element_type.as_ref() == Some(&query) {
+        } else if is(&[&query, &fb_query]) {
             vec![
                 ("columns".into(), t("from_database"), Some(DbJob::Columns)),
                 (t("connection"), t("test"), Some(DbJob::Test)),

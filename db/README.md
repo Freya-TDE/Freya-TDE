@@ -13,9 +13,19 @@ speaking JSON lines over stdio. Database drivers live only here, not in the IDE.
 | MySQL / MariaDB | `MySql` | Tabellen, Sichten, Spalten, Primärschlüssel, Funktionen, Prozeduren | ja |
 | SQLite | `Sqlite` | Tabellen, Sichten, Spalten, Primärschlüssel (keine Routinen in SQLite) | ja; Ausdrücke ohne Typ bleiben offen |
 | Redis / Valkey | `Redis` | Schlüssel (`keys`): Typ, TTL, Länge, Vorschau der ersten Werte | – (Spalten folgen aus der Art im Pack) |
+| Firebird (nur 5 und neuer) | `Firebird` | Tabellen, Sichten, Spalten, Primärschlüssel, Prozeduren, Funktionen (aus `RDB$…`) | ja (vorbereitet, nicht ausgeführt) |
 
 Grundlage sind SQLx 0.9 (MIT OR Apache-2.0) und redis-rs 1.8 (BSD-3-Clause) mit Tokio und rustls (Zertifikate des
-Systems; `rediss://` für TLS).
+Systems; `rediss://` für TLS) sowie rsfbclient 0.31 (MIT) für Firebird.
+
+**Firebird:** Die URL bildet die IDE aus der `Connection` des Packs (`tdr_core::schema::firebird_url`):
+`firebird://user:password@host:port/database` (Server, reiner Rust-Client) oder
+`firebird-embedded://<datei>?user=SYSDBA` (Embedded; relative Pfade ab `target/debug/` des Projekts, wie das
+Programm sie ab seinem Ordner auflöst). Für Embedded nennt die IDE die Laufzeit aus ihrem Cache in
+`FREYA_TDE_FIREBIRD` (mit `ServerMode = SuperClassic`, damit das laufende Programm dieselbe Datei offen haben
+darf); eine fehlende Datei legt der Helfer nie an. Älter als Firebird 5: `firebird_version_unsupported`; ohne
+Laufzeit: `firebird_runtime_missing`. Namen ohne Anführungszeichen speichert Firebird groß, der Helfer meldet sie
+klein (so werden sie Rust-Feldnamen; `firebird_get` liest sie ohne Groß-/Kleinschreibung).
 
 ## Protokoll / protocol
 
@@ -35,7 +45,8 @@ Zeile, eine Antwort je Anfrage, zugeordnet über `id`.
 → {"id":6,"request":{"kind":"quit"}}
 ```
 
-Fehlercodes / error codes: `bad_request`, `bad_url`, `connect_failed`, `auth_failed`, `query_failed`, `unsupported`
+Fehlercodes / error codes: `bad_request`, `bad_url`, `connect_failed`, `auth_failed`, `query_failed`, `unsupported`,
+`firebird_version_unsupported`, `firebird_runtime_missing`
 (`schema`/`describe` bei Redis, `keys` bei SQL); auf der Seite
 der IDE zusätzlich `helper_missing`, `timeout`, `helper_failed`.
 

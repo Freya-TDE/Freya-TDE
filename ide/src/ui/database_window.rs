@@ -62,11 +62,20 @@ impl DbAccess {
         connection: &Connection,
         sql: Option<&str>,
     ) -> Result<DbAnswer, DbError> {
+        // Embedded-Firebird: erst die Laufzeit im Cache (beim ersten Mal geladen).
+        let firebird = if database::is_firebird_embedded(connection) {
+            Some(firebird_runtime()?)
+        } else {
+            None
+        };
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if guard.as_ref().is_none_or(|d| d.dir() != dir) {
             *guard = Some(Database::new(dir));
         }
         let db = guard.as_mut().expect("set above");
+        if let Some(root) = &firebird {
+            db.set_firebird_runtime(root);
+        }
         match job {
             DbJob::Test => db.test(connection).map(DbAnswer::Server),
             DbJob::Schema if connection.driver == Driver::Redis => db
@@ -78,6 +87,23 @@ impl DbAccess {
                 .map(DbAnswer::Described),
         }
     }
+}
+
+/// The Firebird runtime in the cache (downloaded and checked on first use).
+fn firebird_runtime() -> Result<PathBuf, DbError> {
+    use tdr_core::schema::codes::FIREBIRD_RUNTIME_MISSING;
+    let missing = |detail: String| DbError::new(FIREBIRD_RUNTIME_MISSING, detail);
+    let pack = super::pack_dirs()
+        .into_iter()
+        .map(|d| d.join("firebird"))
+        .find(|d| d.join(crate::firebird::TABLE_FILE).is_file())
+        .ok_or_else(|| missing("the firebird pack was not found".into()))?;
+    let table = crate::firebird::RuntimeTable::load(&pack).map_err(|e| missing(e.to_string()))?;
+    let system = crate::firebird::system()
+        .ok_or_else(|| missing(format!("no Firebird runtime for {}", std::env::consts::OS)))?;
+    let cache = crate::firebird::cache_root().ok_or_else(|| missing("no cache folder".into()))?;
+    crate::firebird::ensure(&table, system, &cache, &mut crate::firebird::download)
+        .map_err(|e| missing(e.to_string()))
 }
 
 impl Ide {

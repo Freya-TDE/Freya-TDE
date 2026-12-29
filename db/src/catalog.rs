@@ -34,6 +34,7 @@ pub async fn server(pool: &Pool) -> Result<String, DbError> {
                 .await
         }
         Pool::Redis(manager) => return crate::keyspace::server(manager).await,
+        Pool::Firebird(c) => return crate::firebird::server(c).await,
     }
     .map_err(query_error)?;
     Ok(version)
@@ -206,6 +207,7 @@ pub async fn schema(pool: &Pool) -> Result<Schema, DbError> {
             (Driver::Sqlite, rows, Vec::new())
         }
         Pool::Redis(_) => return Err(unsupported()),
+        Pool::Firebird(c) => return crate::firebird::schema(c).await,
     };
     let mut tables: Vec<Table> = Vec::new();
     for (schema, table, kind, name, ty, nullable, pk) in rows {
@@ -299,6 +301,7 @@ pub async fn describe(pool: &Pool, sql: &str) -> Result<Described, DbError> {
         Pool::MySql(p) => (Driver::MySql, prepare(p, sql).await?),
         Pool::Sqlite(p) => (Driver::Sqlite, prepare(p, sql).await?),
         Pool::Redis(_) => return Err(unsupported()),
+        Pool::Firebird(c) => return crate::firebird::describe(c, sql).await,
     };
     // Nullbarkeit aus dem Katalog, wenn die Spalte aus einer Tabelle stammt;
     // sonst unbekannt (→ Option<…>).

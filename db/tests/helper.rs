@@ -375,3 +375,147 @@ async fn redis() {
         .await
         .unwrap();
 }
+
+/// Firebird: the same tables and view (Firebird types), plus a procedure.
+const FIREBIRD_SETUP: [&str; 4] = [
+    "CREATE TABLE freya_customers (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(80) NOT NULL, note VARCHAR(200), active BOOLEAN NOT NULL)",
+    "CREATE TABLE freya_orders (id BIGINT NOT NULL PRIMARY KEY, customer BIGINT NOT NULL, amount DOUBLE PRECISION)",
+    "CREATE VIEW freya_names AS SELECT id, name FROM freya_customers",
+    "CREATE PROCEDURE freya_total (customer BIGINT) RETURNS (total DOUBLE PRECISION) AS BEGIN \
+     SELECT SUM(amount) FROM freya_orders WHERE customer = :customer INTO :total; SUSPEND; END",
+];
+const FIREBIRD_TEARDOWN: [&str; 4] = [
+    "DROP PROCEDURE freya_total",
+    "DROP VIEW freya_names",
+    "DROP TABLE freya_orders",
+    "DROP TABLE freya_customers",
+];
+
+fn firebird_setup(conn: &mut impl rsfbclient::Execute) {
+    for statement in FIREBIRD_TEARDOWN {
+        let _ = conn.execute(statement, ());
+    }
+    for statement in FIREBIRD_SETUP {
+        conn.execute(statement, ()).unwrap();
+    }
+}
+
+fn firebird_check(connection: Connection) {
+    let dir = std::env::temp_dir();
+    let mut helper = Helper::start(&dir);
+    check(&mut helper, connection.clone(), "?");
+    let Answer::Connected { server } = helper.ok(Request::Test {
+        connection: connection.clone(),
+    }) else {
+        panic!()
+    };
+    assert!(server.starts_with("Firebird 5."), "{server}");
+    let Answer::Schema(schema) = helper.ok(Request::Schema { connection }) else {
+        panic!()
+    };
+    let total = schema
+        .routines
+        .iter()
+        .find(|r| r.name == "freya_total")
+        .expect("procedure listed");
+    assert_eq!(total.kind, RoutineKind::Procedure);
+    assert_eq!(total.arguments, "customer BIGINT");
+    assert_eq!(total.returns.as_deref(), Some("total DOUBLE PRECISION"));
+    helper.quit();
+}
+
+/// Firebird server: `FREYA_TDE_TEST_FIREBIRD=user:password@host:port/database`.
+#[test]
+fn firebird_server() {
+    let Ok(spec) = std::env::var("FREYA_TDE_TEST_FIREBIRD") else {
+        eprintln!("FREYA_TDE_TEST_FIREBIRD not set, skipped");
+        return;
+    };
+    let (auth, rest) = spec.split_once('@').unwrap();
+    let (user, password) = auth.split_once(':').unwrap();
+    let (address, database) = rest.split_once('/').unwrap();
+    let (host, port) = address.split_once(':').unwrap();
+    let mut builder = rsfbclient::builder_pure_rust();
+    builder
+        .host(host)
+        .port(port.parse().unwrap())
+        .db_name(database)
+        .user(user)
+        .pass(password);
+    firebird_setup(&mut builder.connect().unwrap());
+    let url = firebird_url(&FirebirdTarget::Server {
+        host: host.into(),
+        port: port.parse().unwrap(),
+        database: database.into(),
+        user: user.into(),
+        password: password.into(),
+    });
+    firebird_check(connection(Driver::Firebird, &url));
+    // Falsches Passwort: stabiler Code.
+    let wrong = firebird_url(&FirebirdTarget::Server {
+        host: host.into(),
+        port: port.parse().unwrap(),
+        database: database.into(),
+        user: user.into(),
+        password: "falsch".into(),
+    });
+    let mut helper = Helper::start(&std::env::temp_dir());
+    let Outcome::Error(error) = helper.ask(Request::Test {
+        connection: connection(Driver::Firebird, &wrong),
+    }) else {
+        panic!()
+    };
+    assert_eq!(error.code, codes::AUTH_FAILED, "{error}");
+    helper.quit();
+}
+
+/// Firebird embedded: `FREYA_TDE_TEST_FIREBIRD_RUNTIME=<runtime folder>`; the
+/// helper gets it as `FREYA_TDE_FIREBIRD` like from the IDE.
+#[test]
+fn firebird_embedded() {
+    let Some(runtime) = std::env::var_os("FREYA_TDE_TEST_FIREBIRD_RUNTIME") else {
+        eprintln!("FREYA_TDE_TEST_FIREBIRD_RUNTIME not set, skipped");
+        return;
+    };
+    let runtime = std::path::PathBuf::from(runtime);
+    let file = std::env::temp_dir().join(format!("freya-helper-{}.fdb", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    // Die Hilfe legt nie an: erst fehlt die Datei.
+    // SAFETY: vor dem ersten Laden von fbclient, im Testprozess allein.
+    unsafe { std::env::set_var("FREYA_TDE_FIREBIRD", &runtime) };
+    let url = firebird_url(&FirebirdTarget::Embedded {
+        file: file.display().to_string(),
+        user: "SYSDBA".into(),
+    });
+    let mut helper = Helper::start(&std::env::temp_dir());
+    let Outcome::Error(error) = helper.ask(Request::Test {
+        connection: connection(Driver::Firebird, &url),
+    }) else {
+        panic!()
+    };
+    assert_eq!(error.code, codes::CONNECT_FAILED);
+    assert!(!file.exists(), "nothing created");
+    helper.quit();
+    // Datei anlegen wie das Programm (create_if_missing).
+    let library = if cfg!(windows) {
+        runtime.join("fbclient.dll")
+    } else if cfg!(target_os = "macos") {
+        runtime.join("lib/libfbclient.dylib")
+    } else {
+        runtime.join("lib/libfbclient.so")
+    };
+    unsafe { std::env::set_var("FIREBIRD", &runtime) };
+    let mut builder = rsfbclient::builder_native()
+        .with_dyn_load(library.display().to_string())
+        .with_embedded();
+    builder.db_name(file.display().to_string()).user("SYSDBA");
+    let previous = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&runtime).unwrap();
+    let mut conn = builder.create_database().unwrap();
+    std::env::set_current_dir(previous).unwrap();
+    firebird_setup(&mut conn);
+    // Das Programm hält die Datei offen, der Helfer liest gleichzeitig (SuperClassic).
+    firebird_check(connection(Driver::Firebird, &url));
+    drop(conn);
+    let _ = std::fs::remove_file(&file);
+}

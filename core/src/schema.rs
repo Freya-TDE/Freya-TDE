@@ -31,14 +31,18 @@ pub enum Driver {
     Sqlite,
     /// Redis (and compatible servers such as Valkey): keys instead of tables.
     Redis,
+    /// Firebird 5 and newer (pack `firebird`), server or embedded file; the
+    /// URL is [`firebird_url`].
+    Firebird,
 }
 
 impl Driver {
-    pub const ALL: [Driver; 4] = [
+    pub const ALL: [Driver; 5] = [
         Driver::Postgres,
         Driver::MySql,
         Driver::Sqlite,
         Driver::Redis,
+        Driver::Firebird,
     ];
 
     /// From the property value (`"Postgres"`, `"MySql"`, `"Sqlite"`).
@@ -52,6 +56,7 @@ impl Driver {
             Driver::MySql => "MySql",
             Driver::Sqlite => "Sqlite",
             Driver::Redis => "Redis",
+            Driver::Firebird => "Firebird",
         }
     }
 
@@ -162,6 +167,10 @@ pub mod codes {
     pub const HELPER_MISSING: &str = "helper_missing";
     /// The helper did not answer in time and was stopped (IDE side).
     pub const TIMEOUT: &str = "timeout";
+    /// Firebird older than 5 (only Firebird 5 and newer are supported).
+    pub const FIREBIRD_VERSION_UNSUPPORTED: &str = "firebird_version_unsupported";
+    /// No Firebird runtime for an embedded database (helper side).
+    pub const FIREBIRD_RUNTIME_MISSING: &str = "firebird_runtime_missing";
     /// The helper ended or wrote something unreadable (IDE side).
     pub const HELPER_FAILED: &str = "helper_failed";
 }
@@ -440,7 +449,99 @@ pub fn rust_type(driver: Driver, sql_type: &str) -> Option<TypeMapping> {
         },
         // Redis-Werte sind Text; die Spalten kommen aus dem Pack.
         Driver::Redis => plain("String"),
+        // Firebird: wie rsfbclient dekodiert (NUMERIC/DECIMAL als f64).
+        Driver::Firebird => {
+            if lower.starts_with("blob sub_type text") || lower.starts_with("blob sub_type 1") {
+                return plain("String");
+            }
+            match base {
+                "boolean" => plain("bool"),
+                "smallint" => plain("i16"),
+                "integer" | "int" => plain("i32"),
+                "bigint" => plain("i64"),
+                "int128" => plain("i128"),
+                "float" | "real" => plain("f32"),
+                "double precision" | "double" => plain("f64"),
+                "numeric" | "decimal" => plain("f64"),
+                "char" | "varchar" | "character" | "character varying" => plain("String"),
+                "blob" => plain("Vec<u8>"),
+                "date" => plain("chrono::NaiveDate"),
+                "time" => plain("chrono::NaiveTime"),
+                "timestamp" => plain("chrono::NaiveDateTime"),
+                "time with time zone" => plain("rsfbclient::ZonedTime"),
+                "timestamp with time zone" => plain("rsfbclient::ZonedTimestamp"),
+                _ => None,
+            }
+        }
     }
+}
+
+/// Where a Firebird database is, as the `firebird` pack's `Connection`
+/// describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirebirdTarget {
+    /// A server: `firebird://user:password@host:port/database`.
+    Server {
+        host: String,
+        port: u16,
+        database: String,
+        user: String,
+        password: String,
+    },
+    /// An embedded database file: `firebird-embedded://<path>?user=<user>`
+    /// (the path as given: `/abs/app.fdb`, `C:/app.fdb` or relative
+    /// `data/app.fdb`).
+    Embedded { file: String, user: String },
+}
+
+/// The connection URL of a Firebird target (for [`Connection::url`]).
+pub fn firebird_url(target: &FirebirdTarget) -> String {
+    match target {
+        FirebirdTarget::Server {
+            host,
+            port,
+            database,
+            user,
+            password,
+        } => format!("firebird://{user}:{password}@{host}:{port}/{database}"),
+        FirebirdTarget::Embedded { file, user } => {
+            format!(
+                "firebird-embedded://{}?user={user}",
+                file.replace('\\', "/")
+            )
+        }
+    }
+}
+
+/// Reads a URL written by [`firebird_url`].
+pub fn parse_firebird_url(url: &str) -> Option<FirebirdTarget> {
+    if let Some(rest) = url.strip_prefix("firebird-embedded://") {
+        let (file, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let user = query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("user="))
+            .unwrap_or("SYSDBA")
+            .to_owned();
+        return Some(FirebirdTarget::Embedded {
+            file: file.to_owned(),
+            user,
+        });
+    }
+    let rest = url.strip_prefix("firebird://")?;
+    let (auth, rest) = rest.rsplit_once('@')?;
+    let (user, password) = auth.split_once(':').unwrap_or((auth, ""));
+    let (address, database) = rest.split_once('/')?;
+    let (host, port) = match address.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse().ok()?),
+        None => (address, 3050),
+    };
+    Some(FirebirdTarget::Server {
+        host: host.to_owned(),
+        port,
+        database: database.to_owned(),
+        user: user.to_owned(),
+        password: password.to_owned(),
+    })
 }
 
 /// The text of a Rust string literal (`"SELECT …"`, `r#"…"#`), as SQL
@@ -449,4 +550,63 @@ pub fn string_literal(code: &str) -> Option<String> {
     syn::parse_str::<syn::LitStr>(code.trim())
         .ok()
         .map(|l| l.value())
+}
+
+#[cfg(test)]
+mod firebird_tests {
+    use super::*;
+
+    #[test]
+    fn urls_and_types() {
+        let server = FirebirdTarget::Server {
+            host: "db.local".into(),
+            port: 3051,
+            database: "/var/lib/firebird/data/app.fdb".into(),
+            user: "SYSDBA".into(),
+            password: "geheim".into(),
+        };
+        let url = firebird_url(&server);
+        assert_eq!(
+            url,
+            "firebird://SYSDBA:geheim@db.local:3051//var/lib/firebird/data/app.fdb"
+        );
+        assert_eq!(parse_firebird_url(&url), Some(server));
+        let relative = FirebirdTarget::Embedded {
+            file: "data/app.fdb".into(),
+            user: "SYSDBA".into(),
+        };
+        assert_eq!(parse_firebird_url(&firebird_url(&relative)), Some(relative));
+        let embedded = FirebirdTarget::Embedded {
+            file: "/home/u/app/target/debug/data/app.fdb".into(),
+            user: "SYSDBA".into(),
+        };
+        let url = firebird_url(&embedded);
+        assert_eq!(
+            url,
+            "firebird-embedded:///home/u/app/target/debug/data/app.fdb?user=SYSDBA"
+        );
+        assert_eq!(parse_firebird_url(&url), Some(embedded));
+        let windows = FirebirdTarget::Embedded {
+            file: "C:\\app\\data.fdb".into(),
+            user: "SYSDBA".into(),
+        };
+        assert_eq!(
+            parse_firebird_url(&firebird_url(&windows)),
+            Some(FirebirdTarget::Embedded {
+                file: "C:/app/data.fdb".into(),
+                user: "SYSDBA".into()
+            })
+        );
+        assert_eq!(parse_firebird_url("postgres://x"), None);
+        let t = |sql: &str| rust_type(Driver::Firebird, sql).map(|m| m.rust_type);
+        assert_eq!(t("BIGINT").as_deref(), Some("i64"));
+        assert_eq!(t("VARCHAR(100)").as_deref(), Some("String"));
+        assert_eq!(t("NUMERIC(10,2)").as_deref(), Some("f64"));
+        assert_eq!(t("BLOB SUB_TYPE TEXT").as_deref(), Some("String"));
+        assert_eq!(t("BLOB").as_deref(), Some("Vec<u8>"));
+        assert_eq!(t("TIMESTAMP").as_deref(), Some("chrono::NaiveDateTime"));
+        assert_eq!(t("BOOLEAN").as_deref(), Some("bool"));
+        assert_eq!(t("DECFLOAT(34)"), None);
+        assert_eq!(Driver::from_name("Firebird"), Some(Driver::Firebird));
+    }
 }

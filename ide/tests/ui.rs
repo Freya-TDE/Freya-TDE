@@ -1146,6 +1146,97 @@ fn main() {
         println!("test database ... übersprungen (freya-tde-db nicht gebaut oder kein sqlite3)");
     }
 
+    // Firebird-Server: Verbindung testen, Schema, Spalten aus der Datenbank
+    // (FREYA_TDE_TEST_FIREBIRD=user:password@host:port/database).
+    if let Ok(spec) = std::env::var("FREYA_TDE_TEST_FIREBIRD")
+        && created
+    {
+        use rsfbclient::Execute;
+        use tdr_designer::Command;
+        let (auth, rest) = spec.split_once('@').unwrap();
+        let (user, password) = auth.split_once(':').unwrap();
+        let (address, database) = rest.split_once('/').unwrap();
+        let (host, port) = address.split_once(':').unwrap();
+        let mut builder = rsfbclient::builder_pure_rust();
+        builder
+            .host(host)
+            .port(port.parse().unwrap())
+            .db_name(database)
+            .user(user)
+            .pass(password);
+        let mut conn = builder.connect().unwrap();
+        let _ = conn.execute("DROP TABLE freya_lager", ());
+        conn.execute(
+            "CREATE TABLE freya_lager (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(60) NOT NULL, price NUMERIC(10, 2))",
+            (),
+        )
+        .unwrap();
+        drop(conn);
+        let ptdr = lager.join("lager.ptdr");
+        let mut project =
+            tdr_core::ProjectFile::from_ron(&std::fs::read_to_string(&ptdr).unwrap()).unwrap();
+        project.packs = vec!["tokio".into(), "sqlx".into(), "firebird".into()];
+        std::fs::write(&ptdr, project.to_ron().unwrap()).unwrap();
+        let ide = freya_tde::Ide::start(Some(&ptdr));
+        let form = name("main_form");
+        let set = |element: &str, property: &str, value: Value| Command::SetProperty {
+            form: form.clone(),
+            element: name(element),
+            property: property.into(),
+            value: Some(PropertyValue::new(value)),
+        };
+        for (type_name, element) in [("Connection", "fb"), ("Query", "stock")] {
+            ide.apply(Command::AddComponent {
+                form: form.clone(),
+                type_ref: TypeRef::pack("firebird", type_name),
+                name: Some(name(element)),
+            });
+        }
+        ide.apply(set("fb", "host", Value::Text(host.into())));
+        ide.apply(set("fb", "port", Value::Int(port.parse().unwrap())));
+        ide.apply(set("fb", "database", Value::Text(database.into())));
+        ide.apply(set("fb", "user", Value::Text(user.into())));
+        ide.apply(set("fb", "password", Value::Text(password.into())));
+        ide.apply(set("stock", "connection", Value::reference(name("fb"))));
+        ide.apply(set(
+            "stock",
+            "sql",
+            Value::Code("\"SELECT id, name, price FROM freya_lager\"".into()),
+        ));
+        let fb: ComponentPath = "main_form::fb".parse().unwrap();
+        let stock: ComponentPath = "main_form::stock".parse().unwrap();
+        assert!(ide.database_test(&fb).unwrap().starts_with("Firebird 5."));
+        let schema = ide.database_schema(&fb).unwrap();
+        let table = schema.table("freya_lager").expect("table");
+        assert!(table.columns[0].primary_key);
+        ide.take_query_columns(&stock).unwrap();
+        let columns = ide
+            .session()
+            .document()
+            .form(&form)
+            .unwrap()
+            .element(&name("stock"))
+            .unwrap()
+            .component()
+            .get(tdr_core::data::COLUMNS)
+            .map(|v| v.value.clone());
+        assert_eq!(
+            columns,
+            Some(Value::List(
+                ["id: i64", "name: String", "price: Option<f64>"]
+                    .map(|t| Value::Text(t.into()))
+                    .to_vec()
+            ))
+        );
+        ide.apply(set("fb", "password", Value::Text("falsch".into())));
+        assert_eq!(
+            ide.database_test(&fb).unwrap_err().code,
+            tdr_core::schema::codes::AUTH_FAILED
+        );
+        println!("test firebird ... ok");
+        passed += 1;
+    }
+
     // Redis: Schlüssel im Fenster „Datenbank“, Spalten aus der Art.
     let redis_url = std::env::var("FREYA_TDE_TEST_REDIS").ok();
     let cli = |url: &str, args: &[&str]| {

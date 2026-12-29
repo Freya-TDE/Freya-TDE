@@ -10,6 +10,7 @@
 //! `tdr_core::schema`.*
 
 mod catalog;
+mod firebird;
 mod keyspace;
 
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ pub enum Pool {
     MySql(sqlx::MySqlPool),
     Sqlite(sqlx::SqlitePool),
     Redis(redis::aio::ConnectionManager),
+    Firebird(firebird::Shared),
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -37,6 +39,7 @@ async fn main() {
         println!("freya-tde-db {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    firebird::prepare_environment();
     let mut pools: HashMap<Connection, Pool> = HashMap::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
@@ -81,7 +84,7 @@ async fn main() {
             Pool::Postgres(p) => p.close().await,
             Pool::MySql(p) => p.close().await,
             Pool::Sqlite(p) => p.close().await,
-            Pool::Redis(_) => {}
+            Pool::Redis(_) | Pool::Firebird(_) => {}
         }
     }
 }
@@ -176,6 +179,7 @@ async fn connect(connection: &Connection) -> Result<Pool, DbError> {
             )
         }
         Driver::Redis => Pool::Redis(keyspace::connect(url).await?),
+        Driver::Firebird => Pool::Firebird(firebird::connect(url).await?),
         Driver::Sqlite => {
             // Nur lesen und nie anlegen: der Designer soll keine Datei erzeugen.
             let options = sqlx::sqlite::SqliteConnectOptions::from_str(url)
