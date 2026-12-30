@@ -38,6 +38,14 @@ on:
 permissions:
   contents: write
 
+# Ein Tag-Lauf wartet, bis ein laufender Lauf auf main (Cache vorwärmen) fertig
+# ist, und nimmt dessen Cache; abgebrochen wird nichts.
+# A tag run waits for a running main run (cache warm-up) and uses its cache;
+# nothing is cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
   SKILLS_PUBLIC_KEY: 307901502adabb564b8fb10555a47a102595e3b0fbf0fe20e9a2b5d6fcc0b759
@@ -276,8 +284,14 @@ jobs:
       - name: Katalog anstoßen
         if: env.CATALOG_TOKEN != ''
         run: |
-          curl -fsS -X POST \
+          # GitHubs Antwort zeigen, wenn es scheitert (z. B. „Bad credentials“).
+          # Show GitHub's answer on failure (e.g. "Bad credentials").
+          status=$(curl -sS -o answer.json -w '%{http_code}' -X POST \
             -H "Authorization: Bearer $CATALOG_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             https://api.github.com/repos/Dragon-InterActive/DS-Catalog/dispatches \
-            -d "{\"event_type\":\"release\",\"client_payload\":{\"program\":\"freya-tde\",\"version\":\"${GITHUB_REF_NAME#v}\"}}"
+            -d "{\"event_type\":\"release\",\"client_payload\":{\"program\":\"freya-tde\",\"version\":\"${GITHUB_REF_NAME#v}\"}}")
+          if [ "$status" != 204 ]; then
+            echo "::error::DS-Catalog dispatch failed with HTTP $status: $(cat answer.json)"
+            exit 1
+          fi
