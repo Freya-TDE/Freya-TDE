@@ -2452,6 +2452,15 @@ impl Ide {
         let Some(sender) = self.build_results.borrow().clone() else {
             return;
         };
+        // Backends, die mit der Rust-Toolchain des Projekts nicht bauen
+        // (freya unter Windows mit GNU): klare Meldung statt Build-Fehler.
+        let backend = self
+            .session()
+            .document()
+            .registry()
+            .backend(&self.session().document().project().backend)
+            .filter(|b| !b.unsupported_hosts.is_empty())
+            .cloned();
         // Embedded-Firebird: die Laufzeit kommt nach dem Bauen neben das Programm.
         let firebird = crate::firebird::needs_embedded(self.session().document().forms())
             .then(|| self.firebird_table())
@@ -2465,6 +2474,17 @@ impl Ide {
             &format!("> cargo build ({})", dir.display()),
         );
         std::thread::spawn(move || {
+            if let Some(message) = backend.as_ref().and_then(|b| {
+                tdr_core::preview::host(&dir)
+                    .and_then(|host| tdr_core::preview::host_message(b, &host))
+            }) {
+                sender.send(tdr_core::preview::BuildReport {
+                    success: false,
+                    messages: vec![message],
+                    executable: None,
+                });
+                return;
+            }
             let report = tdr_core::preview::build(&dir, generation.as_ref()).unwrap_or_else(|e| {
                 tdr_core::preview::BuildReport {
                     success: false,

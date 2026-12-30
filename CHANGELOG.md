@@ -11,6 +11,8 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-30
+
 ### Added
 - Firebird pack (`firebird`, **Firebird 5 and newer only**): `Connection` to a server (pure Rust client, no
   fbclient needed) or an embedded database file (the Firebird 5 runtime in `<program>/firebird`, the file
@@ -84,6 +86,19 @@ Commit-Messages; das Handbuch (`docs/de`, `docs/en`) erklärt die Funktionen auf
   toolchain) instead of only "rust-analyzer ended".
 - Windows: on a small main monitor the standard arrangement fitted windows to the screen without their invisible
   shadow, so the visible frame sat 12 px too low (and a test of it failed on Windows).
+- Debugger on Windows with gdb: the program never started from Freya TDE (gdb's DAP replaces the program's
+  whole environment with the one sent, and an empty one makes Windows refuse to create the process; gdb did
+  not report it). Freya TDE now sends no empty environment and gives gdb the current one plus the extras.
+- Debugger: a debug adapter is now probed with a real `initialize` request – LLVM's lldb-dap on Windows without
+  Python crashes only then, so it was used and the session ended at once; now gdb is taken instead.
+- Debugger "stop on panic" with Apple's lldb (macOS): current Rust names the function `__rustc::rust_panic`,
+  which Apple's lldb does not find by its short name – the debugger never stopped on a panic. Freya TDE now sets
+  both names.
+- Code completion (Ctrl+Shift+C) added no method when the project was reached through a symbolic link (on macOS
+  every folder below `/var`): rust-analyzer reports the resolved path and the change was dropped.
+- freya backend on Windows with the GNU toolchain (MSYS2): instead of a puzzling Skia build error the build stops
+  with `host_unsupported` and how to switch the project to the MSVC toolchain (freya ships Skia prebuilt only
+  for it). Packs can declare such limits with `[backend] unsupported-hosts`.
 
 ## [0.5.1] – 2026-12-09
 
@@ -242,7 +257,8 @@ First release.
   terminal, AI window with several providers and signed skill packs.
 - New project wizard, free-floating windows with stored arrangement, handbook in German and English.
 
-[Unreleased]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Freya-TDE/Freya-TDE/compare/v0.3.0...v0.4.0

@@ -2,7 +2,7 @@
 //! for the GitHub CLI (`FREYA_TDE_GH`): it records its arguments and prints a
 //! pull request address like `gh pr create` does.
 
-#![cfg(unix)]
+mod support;
 
 use std::path::Path;
 use std::process::Command;
@@ -35,23 +35,15 @@ fn codes(git: &Git, op: &GitOp) -> Vec<&'static str> {
 /// A fake `gh`: `--version` works, `pr create` records its arguments and
 /// prints an address – or fails like gh when `fail` is given.
 fn fake_gh(dir: &Path, fail: Option<&str>) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(if fail.is_some() { "gh-fail" } else { "gh" });
-    let args = dir.join("gh-args");
     let body = match fail {
-        Some(message) => format!("echo '{message}' >&2\nexit 1"),
-        None => "echo https://github.com/demo/repo/pull/7".to_owned(),
+        Some(message) => format!("sys.stderr.write({message:?} + \"\\n\")\nsys.exit(1)"),
+        None => "print(\"https://github.com/demo/repo/pull/7\")".to_owned(),
     };
-    std::fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'gh version 2.0'; exit 0; fi\necho \"$@\" > '{}'\n{body}\n",
-            args.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    let source = format!(
+        "import sys\nargs = sys.argv[1:]\nif args[:1] == [\"--version\"]:\n    print(\"gh version 2.0\")\n    sys.exit(0)\nopen({}, \"w\").write(\" \".join(args) + \"\\n\")\n{body}\n",
+        support::py_str(&dir.join("gh-args"))
+    );
+    support::fake_program(dir, if fail.is_some() { "gh-fail" } else { "gh" }, &source)
 }
 
 fn pull_request(message: &str) -> GitOp {
@@ -64,8 +56,8 @@ fn pull_request(message: &str) -> GitOp {
 
 #[test]
 fn commit_and_create_pull_request() {
-    if Command::new("git").arg("--version").output().is_err() {
-        eprintln!("git nicht installiert – Test übersprungen");
+    if Command::new("git").arg("--version").output().is_err() || support::python().is_none() {
+        eprintln!("git oder Python nicht installiert – Test übersprungen");
         return;
     }
     let base = std::env::temp_dir().join(format!("freya-git-pr-{}", std::process::id()));

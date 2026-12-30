@@ -134,6 +134,20 @@ pub struct BackendDescriptor {
     /// Events every widget gets under this backend (e.g. hover, file drop).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub widget_events: Vec<crate::EventDef>,
+    /// Rust hosts (toolchains) the generated project does not build on,
+    /// with the way out (e.g. no prebuilt native library for `windows-gnu`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsupported_hosts: Vec<HostLimit>,
+}
+
+/// A Rust host the backend does not build on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostLimit {
+    /// Part of the host triple, e.g. `windows-gnu` (matches
+    /// `x86_64-pc-windows-gnu` and `…-windows-gnullvm`).
+    pub host: String,
+    /// What to do instead (shown with the build error).
+    pub detail: String,
 }
 
 impl BackendDescriptor {
@@ -164,6 +178,14 @@ impl BackendDescriptor {
             crate_types: Vec::new(),
             widget_properties: Vec::new(),
             widget_events: Vec::new(),
+            unsupported_hosts: Vec::new(),
         }
+    }
+
+    /// The limit that excludes the Rust `host` triple (from `rustc -vV`).
+    pub fn host_limit(&self, host: &str) -> Option<&HostLimit> {
+        self.unsupported_hosts
+            .iter()
+            .find(|l| !l.host.is_empty() && host.contains(&l.host))
     }
 }

@@ -110,6 +110,7 @@
 //! setup = "gtk4::init()?;"              # optional: statements before App::init (or setup-file)
 //! app = "pub struct Control<T> { … }"   # optional: items appended to app.gen.rs (or app-file)
 //! crate-type = ["cdylib"]               # optional: `[lib] crate-type` of the project (event-loop "host")
+//! unsupported-hosts = [{ host = "windows-gnu", detail = "use the MSVC toolchain" }]  # optional: Rust hosts it does not build on
 //! [[backend.files]]                     # optional: more files (Dart sources, pubspec.yaml …)
 //! path = "flutter/lib/{{ form.name }}.g.dart"   # template
 //! template-file = "templates/form.dart.j2"      # or template
@@ -214,6 +215,9 @@ struct RawBackend {
     /// Events every widget gets under this backend (hover, file drop …).
     #[serde(default)]
     widget_events: IndexMap<String, RawEvent>,
+    /// Rust hosts the generated project does not build on.
+    #[serde(default)]
+    unsupported_hosts: Vec<crate::backend::HostLimit>,
 }
 
 #[derive(Deserialize)]
@@ -1258,6 +1262,13 @@ impl Checker<'_> {
         backend.setup = self.template(location, "setup", &raw.setup, &raw.setup_file);
         backend.app = self.template(location, "app", &raw.app, &raw.app_file);
         backend.crate_types = raw.crate_type.clone();
+        for limit in &raw.unsupported_hosts {
+            if limit.host.trim().is_empty() {
+                self.problem(location, "`unsupported-hosts`: empty `host`");
+            } else {
+                backend.unsupported_hosts.push(limit.clone());
+            }
+        }
         for f in &raw.files {
             let location = format!("{location}, files {:?}", f.path);
             if let Err(message) = crate::codegen::check_template(&f.path) {

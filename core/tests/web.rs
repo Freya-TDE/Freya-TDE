@@ -300,7 +300,10 @@ fn websocket_http_and_axum_end_to_end() {
     std::fs::write(dir.join("src/services.rs"), SERVICES_RS).unwrap();
     std::fs::write(dir.join("src/main_form.rs"), FORM_RS).unwrap();
 
-    if !gtk_available() {
+    // FREYA_TDE_BUILD_ONLY=1 (Windows, macOS, ohne Xvfb): das erzeugte Projekt
+    // bauen und prüfen, nur Starten und Klicken entfällt.
+    let run = gtk_available();
+    if !run && std::env::var_os("FREYA_TDE_BUILD_ONLY").is_none() {
         eprintln!("GTK 4 oder Bildschirm fehlt – Bauen und Starten übersprungen");
         return;
     }
@@ -320,6 +323,10 @@ fn websocket_http_and_axum_end_to_end() {
     let lock = std::fs::read_to_string(dir.join("Cargo.lock")).unwrap();
     assert!(lock.contains("name = \"aws-lc-sys\""), "aws-lc missing");
 
+    if !run {
+        eprintln!("FREYA_TDE_BUILD_ONLY: built without warnings, start skipped");
+        return;
+    }
     let output = std::process::Command::new(report.executable.expect("binary"))
         .current_dir(&dir)
         .env_remove("WAYLAND_DISPLAY")

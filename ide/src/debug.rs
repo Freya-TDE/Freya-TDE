@@ -635,8 +635,10 @@ impl Shared {
             "program": config.program,
             "args": config.args,
             "cwd": config.cwd,
-            "env": config.env,
         });
+        if let Some(env) = launch_env(self.adapter.kind, &config.env) {
+            args["env"] = json!(env);
+        }
         match self.adapter.kind {
             AdapterKind::Lldb => {
                 args["stopOnEntry"] = json!(false);
@@ -707,12 +709,9 @@ impl Shared {
     fn send_function_breakpoints(&self, data: &mut Data) {
         let mut list = Vec::new();
         if data.stop_on_panic {
-            // lldb findet den Namen allein, gdb braucht den Pfad.
-            let name = match self.adapter.kind {
-                AdapterKind::Lldb => "rust_panic",
-                AdapterKind::Gdb => "std::panicking::rust_panic",
-            };
-            list.push(json!({"name": name}));
+            for name in panic_functions(self.adapter.kind) {
+                list.push(json!({"name": name}));
+            }
         }
         self.request(
             data,
@@ -881,7 +880,11 @@ impl Shared {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .take(usize::from(data.stop_on_panic))
+                    .take(if data.stop_on_panic {
+                        panic_functions(self.adapter.kind).len()
+                    } else {
+                        0
+                    })
                     .filter_map(|b| int(&b["id"]))
                     .collect();
             }
@@ -1545,10 +1548,11 @@ impl Drop for DebugSession {
     }
 }
 
-/// Does the adapter `program` start at all? It is started once without a
-/// session: an adapter that ends with an error right away (e.g. lldb-dap of
-/// LLVM under Windows without the Python runtime) is not used. The answer is
-/// kept per program for the running Freya TDE.
+/// Does the adapter `program` work at all? It is asked `initialize` once
+/// without a session: an adapter that crashes or ends instead of answering
+/// (e.g. lldb-dap of LLVM under Windows without the Python runtime, which
+/// fails only when it loads `python3.dll` for the first request) is not
+/// used. The answer is kept per program for the running Freya TDE.
 fn starts(program: &Path) -> bool {
     use std::collections::HashMap;
     use std::sync::OnceLock;
@@ -1557,43 +1561,111 @@ fn starts(program: &Path) -> bool {
     if let Some(ok) = seen.lock().unwrap_or_else(|e| e.into_inner()).get(program) {
         return *ok;
     }
-    let ok = probe(program, std::time::Duration::from_millis(500));
+    let ok = probe(program, std::time::Duration::from_secs(5));
     seen.lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(program.to_path_buf(), ok);
     ok
 }
 
-/// Starts `program` with an open stdin and waits up to `wait`: still
-/// running (waits for DAP messages) or ended cleanly = usable.
+/// Starts `program`, sends `initialize` and waits up to `wait` for the
+/// answer: answered = usable, ended or crashed first = not usable. No
+/// answer within `wait` counts as usable (a slow start is no defect).
 fn probe(program: &Path, wait: std::time::Duration) -> bool {
     let Ok(mut child) = Command::new(program)
         .no_console()
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
     else {
         return false;
     };
-    let end = std::time::Instant::now() + wait;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if std::time::Instant::now() >= end => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return true;
+    // stdin bleibt bis zum Ende der Probe offen (sonst endet der Adapter von selbst).
+    let mut stdin = child.stdin.take();
+    let request = json!({"seq": 1, "type": "request", "command": "initialize",
+        "arguments": {"clientID": "freya-tde", "adapterID": "probe",
+            "linesStartAt1": true, "columnsStartAt1": true, "pathFormat": "path"}});
+    if stdin
+        .as_mut()
+        .is_none_or(|s| write_message(s, &request).is_err())
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return false;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            while let Some(message) = read_message(&mut reader) {
+                if message["type"] == "response" && message["command"] == "initialize" {
+                    let _ = tx.send(message["success"].as_bool().unwrap_or(false));
+                    return;
+                }
             }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)),
-            Err(_) => return false,
+            let _ = tx.send(false);
+        });
+    }
+    let ok = rx.recv_timeout(wait).unwrap_or(true);
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    ok
+}
+
+/// The `env` of the `launch` request for the extra variables `extra`.
+/// Nothing when there are none. gdb's DAP replaces the whole environment
+/// of the program with `env` (an empty one makes Windows refuse to create
+/// the process, error 87), so it gets the current environment plus the
+/// extras; lldb-dap adds `env` to the inherited one.
+fn launch_env(
+    kind: AdapterKind,
+    extra: &BTreeMap<String, String>,
+) -> Option<BTreeMap<String, String>> {
+    if extra.is_empty() {
+        return None;
+    }
+    Some(match kind {
+        AdapterKind::Lldb => extra.clone(),
+        AdapterKind::Gdb => {
+            let mut env: BTreeMap<String, String> = std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .collect();
+            env.extend(extra.clone());
+            env
         }
+    })
+}
+
+/// The function breakpoints for "stop on panic". Rust 1.9x names the
+/// function `__rustc::rust_panic`, older toolchains `std::panicking::rust_panic`
+/// (projects may pin an older Rust). LLVM's lldb also finds the bare
+/// `rust_panic`, Apple's lldb only the full name; gdb needs the path.
+fn panic_functions(kind: AdapterKind) -> &'static [&'static str] {
+    match kind {
+        AdapterKind::Lldb => &["__rustc::rust_panic", "rust_panic"],
+        AdapterKind::Gdb => &["std::panicking::rust_panic"],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_env_keeps_the_environment_for_gdb() {
+        assert_eq!(launch_env(AdapterKind::Gdb, &BTreeMap::new()), None);
+        assert_eq!(launch_env(AdapterKind::Lldb, &BTreeMap::new()), None);
+        let extra = BTreeMap::from([("FREYA_X".to_owned(), "1".to_owned())]);
+        assert_eq!(launch_env(AdapterKind::Lldb, &extra), Some(extra.clone()));
+        let gdb = launch_env(AdapterKind::Gdb, &extra).unwrap();
+        assert_eq!(gdb.get("FREYA_X").map(String::as_str), Some("1"));
+        assert!(
+            gdb.contains_key("PATH") || gdb.contains_key("Path"),
+            "{gdb:?}"
+        );
+    }
 
     #[test]
     fn framing() {

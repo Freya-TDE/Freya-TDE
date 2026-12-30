@@ -1,6 +1,8 @@
 //! The database client: finding connection and SQL in the project, the
 //! helper process (real with SQLite, fake for time limits and failures).
 
+mod support;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -83,10 +85,12 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-#[cfg(unix)]
 #[test]
 fn helper_failures_have_codes() {
-    use std::os::unix::fs::PermissionsExt;
+    if support::python().is_none() {
+        eprintln!("Python not installed, skipped");
+        return;
+    }
     let dir = scratch("fake");
     let forms = forms();
     let c = connection(&forms, &path("services::db")).unwrap();
@@ -95,18 +99,14 @@ fn helper_failures_have_codes() {
     assert_eq!(missing.test(&c).unwrap_err().code, codes::HELPER_MISSING);
 
     // Ein Helfer, der nie antwortet: Zeitlimit, danach Neustart.
-    let silent = dir.join("silent.sh");
-    std::fs::write(&silent, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    std::fs::set_permissions(&silent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let silent = support::fake_program(&dir, "silent", "import time\ntime.sleep(5)\n");
     let mut db = Database::new(&dir)
         .with_program(&silent)
         .with_timeout(Duration::from_millis(300));
     assert_eq!(db.test(&c).unwrap_err().code, codes::TIMEOUT);
 
     // Ein Helfer, der sofort endet.
-    let gone = dir.join("gone.sh");
-    std::fs::write(&gone, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&gone, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let gone = support::fake_program(&dir, "gone", "pass\n");
     let mut db = Database::new(&dir).with_program(&gone);
     assert_eq!(db.test(&c).unwrap_err().code, codes::HELPER_FAILED);
     let _ = std::fs::remove_dir_all(&dir);

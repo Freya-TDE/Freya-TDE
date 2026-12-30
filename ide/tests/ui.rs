@@ -3,6 +3,8 @@
 //! GTK allows one application per process in the main thread, hence
 //! `harness = false`. Linux without display: `xvfb-run cargo test`.
 
+mod support;
+
 use rncl::prelude::*;
 use ruf::{Key, Modifiers};
 use tdr_core::{ComponentName, ComponentPath, PropertyValue, TypeRef, Value, builtin};
@@ -826,9 +828,15 @@ fn main() {
     println!("test project_manager ... ok");
     passed += 1;
 
-    // Terminal im Panel: Befehl schicken, Ergebnis lesen.
-    if cfg!(unix) {
-        ide.terminal_run("echo freya-$((40+2))");
+    // Terminal im Panel: Befehl schicken, Ergebnis lesen. Die Shell rechnet
+    // bzw. ersetzt selbst – steht das Ergebnis da, lief der Befehl (nicht nur
+    // das Echo der Eingabe). Windows: cmd (System-Shell, %ComSpec%).
+    {
+        ide.terminal_run(if cfg!(windows) {
+            "echo freya-4%COMSPEC:~0,0%2"
+        } else {
+            "echo freya-$((40+2))"
+        });
         assert!(
             pump_until(20, || ide.terminal_text().contains("freya-42")),
             "{}",
@@ -840,7 +848,11 @@ fn main() {
         // Zweites Terminal: eigene Shell, eigener Bildschirm.
         assert_eq!(ide.terminal_count(), 1);
         assert_eq!(ide.new_terminal(), 1);
-        ide.terminal_run("echo zwei-$((1+1))");
+        ide.terminal_run(if cfg!(windows) {
+            "echo zwei-%COMSPEC:~0,0%2"
+        } else {
+            "echo zwei-$((1+1))"
+        });
         assert!(
             pump_until(20, || ide.terminal_text().contains("zwei-2")),
             "{}",
@@ -2035,39 +2047,35 @@ fn main() {
         passed += 1;
     }
 
-    // Claude Code als Anbieter: eine Ersatz-Kommandozeile spielt Login-Prüfung
-    // und Ereignisstrom; die Sitzung wird gespeichert und fortgesetzt.
-    #[cfg(unix)]
-    {
+    // Claude Code als Anbieter: eine Ersatz-Kommandozeile (Python; unter
+    // Windows als .cmd wie die von npm, also über `cmd /C`) spielt
+    // Login-Prüfung und Ereignisstrom; die Sitzung wird gespeichert und fortgesetzt.
+    if support::python().is_some() {
         use freya_tde::settings::{AiProfile, AiProvider, SettingsEdit};
-        use std::os::unix::fs::PermissionsExt;
         let ide = freya_tde::Ide::start(None);
         let parent = home.join("cli");
         std::fs::create_dir_all(&parent).unwrap();
-        let fake = parent.join("fake-claude");
         let logged_out = parent.join("logged-out");
-        std::fs::write(
-            &fake,
-            format!(
-                r#"#!/bin/sh
-if [ "$1" = auth ]; then
-  if [ -e "{out}" ]; then echo '{{"loggedIn": false}}'; else echo '{{"loggedIn": true, "authMethod": "claude.ai", "email": "x@y"}}'; fi
-  exit 0
-fi
-prompt=$(cat)
-resume=none
-while [ $# -gt 0 ]; do [ "$1" = --resume ] && resume=$2; shift; done
-mcp=no; [ -n "$FREYA_TDE_MCP" ] && mcp=yes
-echo '{{"type":"system","subtype":"init","session_id":"s-fake","tools":[]}}'
-echo '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"Read","input":{{"path":"src/main.rs"}}}}]}}}}'
-printf '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Echo: %s (resume %s, mcp %s)"}}]}}}}\n' "$prompt" "$resume" "$mcp"
-echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s-fake","usage":{{"input_tokens":3,"output_tokens":4}}}}'
-"#,
-                out = logged_out.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let source = r#"import json, os, sys
+args = sys.argv[1:]
+if args[:1] == ["auth"]:
+    if os.path.exists(@OUT@):
+        print(json.dumps({"loggedIn": False}))
+    else:
+        print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "x@y"}))
+    sys.exit(0)
+prompt = sys.stdin.read().rstrip("\r\n")
+resume = args[args.index("--resume") + 1] if "--resume" in args else "none"
+mcp = "yes" if os.environ.get("FREYA_TDE_MCP") else "no"
+def send(m):
+    print(json.dumps(m), flush=True)
+send({"type": "system", "subtype": "init", "session_id": "s-fake", "tools": []})
+send({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"path": "src/main.rs"}}]}})
+send({"type": "assistant", "message": {"content": [{"type": "text", "text": "Echo: %s (resume %s, mcp %s)" % (prompt, resume, mcp)}]}})
+send({"type": "result", "subtype": "success", "is_error": False, "result": "ok", "session_id": "s-fake", "usage": {"input_tokens": 3, "output_tokens": 4}})
+"#
+        .replace("@OUT@", &support::py_str(&logged_out));
+        let fake = support::fake_program(&parent, "fake-claude", &source);
         let mut edit = SettingsEdit::new(&ide.settings());
         for old in ide.settings().ai.profiles.iter().map(|p| p.name.clone()) {
             edit.remove(&old);
@@ -2140,12 +2148,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
     // ACP-Agent als Anbieter: ein Ersatz-Agent (Python) antwortet gestreamt,
     // seine eigene Schreib-Anfrage lehnt Freya ab; nach einem Neustart wird
     // die Sitzung geladen.
-    #[cfg(unix)]
-    if std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-    {
+    if let Some(python) = support::python() {
         use freya_tde::settings::{AiProfile, AiProvider, SettingsEdit};
         let parent = home.join("acp");
         std::fs::create_dir_all(&parent).unwrap();
@@ -2155,7 +2158,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
             &agent,
             format!(
                 r#"import json, os, sys
-log = open({log:?}, "a")
+log = open({log}, "a")
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
 for line in sys.stdin:
@@ -2163,7 +2166,7 @@ for line in sys.stdin:
     method, i = m.get("method"), m.get("id")
     if method == "initialize":
         send({{"jsonrpc": "2.0", "id": i, "result": {{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}, "authMethods": [{{"id": "key", "name": "API key"}}, {{"id": "term", "name": "Log in", "type": "terminal", "args": ["--login"]}}]}}}})
-    elif method == "session/prompt" and os.path.exists({out:?}):
+    elif method == "session/prompt" and os.path.exists({out}):
         send({{"jsonrpc": "2.0", "id": i, "error": {{"code": -32000, "message": "Authentication required"}}}})
     elif method == "session/new":
         send({{"jsonrpc": "2.0", "id": i, "result": {{"sessionId": "acp-1"}}}})
@@ -2179,7 +2182,8 @@ for line in sys.stdin:
         log.write(sys.stdin.readline()); log.flush()
         send({{"jsonrpc": "2.0", "id": i, "result": {{"stopReason": "end_turn", "usage": {{"inputTokens": 5, "outputTokens": 6}}}}}})
 "#,
-                out = parent.join("logged-out").display()
+                log = support::py_str(&log),
+                out = support::py_str(&parent.join("logged-out"))
             ),
         )
         .unwrap();
@@ -2189,7 +2193,7 @@ for line in sys.stdin:
             edit.remove(&old);
         }
         let mut p = AiProfile::new("Agent", AiProvider::Acp);
-        p.endpoint = Some(format!("python3 \"{}\"", agent.display()));
+        p.endpoint = Some(format!("{python} \"{}\"", agent.display()));
         edit.settings.ai.profiles.push(p);
         edit.settings.ai.show_on_new_project = false;
         ide.update_settings(&edit).unwrap();
@@ -2254,7 +2258,7 @@ for line in sys.stdin:
         assert!(
             again
                 .ai_transcript()
-                .contains(&format!("▶ python3 {} --login", agent.display())),
+                .contains(&format!("▶ {python} {} --login", agent.display())),
             "{}",
             again.ai_transcript()
         );

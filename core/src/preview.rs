@@ -16,6 +16,7 @@ use std::process::Command;
 
 use serde::Serialize;
 
+use crate::backend::BackendDescriptor;
 use crate::codegen::Generation;
 use crate::name::ComponentPath;
 use crate::validate::Severity;
@@ -142,6 +143,46 @@ fn compiler_message(
         column,
         element,
         rendered: message["rendered"].as_str().map(str::to_owned),
+    })
+}
+
+/// Code of the build message when the project's Rust host is one the
+/// backend does not build on ([`BackendDescriptor::unsupported_hosts`]).
+pub const HOST_UNSUPPORTED: &str = "host_unsupported";
+
+/// The Rust host triple Cargo uses in `dir` (`rustc -vV`, so
+/// `rust-toolchain.toml` and `rustup override` count); `None` if `rustc`
+/// does not run.
+pub fn host(dir: &Path) -> Option<String> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc)
+        .arg("-vV")
+        .current_dir(dir)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("host: "))
+        .map(|h| h.trim().to_owned())
+}
+
+/// The error for building with `backend` on `host`, if the backend
+/// excludes it.
+pub fn host_message(backend: &BackendDescriptor, host: &str) -> Option<BuildMessage> {
+    let limit = backend.host_limit(host)?;
+    Some(BuildMessage {
+        severity: Severity::Error,
+        message: format!(
+            "{} does not build with the Rust host {host}: {}",
+            backend.display_name(),
+            limit.detail
+        ),
+        code: Some(HOST_UNSUPPORTED.to_owned()),
+        file: None,
+        line: None,
+        column: None,
+        element: None,
+        rendered: None,
     })
 }
 

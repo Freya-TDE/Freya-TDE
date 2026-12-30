@@ -874,7 +874,16 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
     )
     .unwrap();
 
-    if !gui_available() {
+    // FREYA_TDE_BUILD_ONLY=1 (Windows, macOS, ohne Xvfb): das erzeugte Projekt
+    // bauen und prüfen, nur Starten und Klicken entfällt.
+    // Windows mit GNU-Toolchain: freya baut nicht (unsupported-hosts); mit
+    // `cargo +stable-x86_64-pc-windows-msvc test` laufen lassen.
+    if cfg!(all(windows, target_env = "gnu")) {
+        eprintln!("freya needs the MSVC toolchain on Windows – build skipped");
+        return;
+    }
+    let run = gui_available();
+    if !run && std::env::var_os("FREYA_TDE_BUILD_ONLY").is_none() {
         eprintln!("Bildschirm oder xdotool fehlt – Bauen und Starten übersprungen");
         return;
     }
@@ -891,6 +900,10 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
         "generated code has warnings: {warnings:#?}"
     );
 
+    if !run {
+        eprintln!("FREYA_TDE_BUILD_ONLY: built without warnings, start skipped");
+        return;
+    }
     let mut child = Command::new(report.executable.expect("binary"))
         .current_dir(&dir)
         // Unter Xvfb testen, nicht auf dem Wayland-Bildschirm des Nutzers.
@@ -965,4 +978,38 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
     } else {
         println!("demo project: {}", dir.display());
     }
+}
+
+/// freya has no prebuilt Skia for the Windows GNU toolchain: the pack says
+/// so, and the build stops with `host_unsupported` and the way out.
+#[test]
+fn windows_gnu_host_is_refused_with_a_hint() {
+    let registry = registry();
+    let backend = registry.backend("freya-gui").expect("freya-gui backend");
+    for host in ["x86_64-pc-windows-gnu", "x86_64-pc-windows-gnullvm"] {
+        let message = tdr_core::preview::host_message(backend, host).expect(host);
+        assert_eq!(
+            message.code.as_deref(),
+            Some(tdr_core::preview::HOST_UNSUPPORTED)
+        );
+        assert!(message.message.contains("stable-x86_64-pc-windows-msvc"));
+    }
+    for host in [
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+    ] {
+        assert!(
+            tdr_core::preview::host_message(backend, host).is_none(),
+            "{host}"
+        );
+    }
+    // Andere Backends kennen keine solche Grenze.
+    assert!(
+        registry
+            .backend("egui")
+            .is_none_or(|b| b.unsupported_hosts.is_empty())
+    );
+    // Der Host dieses Rechners lässt sich lesen.
+    assert!(tdr_core::preview::host(std::path::Path::new(".")).is_some());
 }

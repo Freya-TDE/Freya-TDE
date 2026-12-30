@@ -996,6 +996,7 @@ mod tests {
     }
 
     /// A macOS-like pkg: xar with Firebird.pkg/Payload (gzip + cpio odc).
+    #[cfg(unix)]
     fn pkg_package() -> Vec<u8> {
         let mut cpio = Vec::new();
         let mut add = |name: &str, mode: u32, data: &[u8]| {

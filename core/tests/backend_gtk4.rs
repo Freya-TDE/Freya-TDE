@@ -478,7 +478,10 @@ fn generated_project_builds_and_runs() {
         }
     }
 
-    if !gtk_available() {
+    // FREYA_TDE_BUILD_ONLY=1 (Windows, macOS, ohne Xvfb): das erzeugte Projekt
+    // bauen und prüfen, nur Starten und Klicken entfällt.
+    let run = gtk_available();
+    if !run && std::env::var_os("FREYA_TDE_BUILD_ONLY").is_none() {
         eprintln!("GTK 4 oder Bildschirm fehlt – Bauen und Starten übersprungen");
         return;
     }
@@ -495,6 +498,10 @@ fn generated_project_builds_and_runs() {
         "generated code has warnings: {warnings:#?}"
     );
 
+    if !run {
+        eprintln!("FREYA_TDE_BUILD_ONLY: built without warnings, start skipped");
+        return;
+    }
     let output = std::process::Command::new(report.executable.expect("binary"))
         .current_dir(&dir)
         .output()

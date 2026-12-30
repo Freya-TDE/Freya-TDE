@@ -33,6 +33,11 @@ Questions about freya itself: https://freyaui.dev and https://github.com/marc233
 event-loop = "main-thread"
 absolute-positioning = true
 platforms = ["linux", "windows", "macos"]
+# freya ships Skia prebuilt only for the MSVC toolchain on Windows; building it
+# from source fails without symlink rights.
+unsupported-hosts = [
+  { host = "windows-gnu", detail = "freya's Skia is only prebuilt for the MSVC toolchain. Install it with `rustup toolchain install stable-x86_64-pc-windows-msvc` (needs the Visual Studio Build Tools) and run `rustup override set stable-x86_64-pc-windows-msvc` in the project folder." },
+]
 cargo = [
   { crate = "freya", version = "0.5.4" },
   { crate = "futures-channel", version = "0.3" },

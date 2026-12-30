@@ -188,7 +188,14 @@ Bibliothek aus `../target/debug/`); Ausgabe im Kanal „Programm“ (`freya_tde:
 - Kein Debugger: F9 startet ohne Debugger. Der erste `flutter build` baut die Bibliothek ein zweites Mal
   (cargokit hat ein eigenes Zielverzeichnis), danach geht es schnell.
 - `flutter create` legt `test/widget_test.dart` für eine Beispiel-App an; vor `flutter test` anpassen.
-- Getestet unter Linux; Windows und macOS sind vorgesehen, aber ungetestet.
+- **Windows nur mit der MSVC-Toolchain** (`x86_64-pc-windows-msvc`): freya liefert Skia nur dafür fertig aus,
+  der Selbstbau scheitert ohne Rechte für symbolische Links. Mit der GNU-Toolchain (MSYS2) bricht Freya TDE das
+  Bauen mit `host_unsupported` und dem Weg ab: `rustup toolchain install stable-x86_64-pc-windows-msvc` (braucht
+  die Visual Studio Build Tools), dann im Projektordner `rustup override set stable-x86_64-pc-windows-msvc`.
+  Pack-Format dafür allgemein: `[backend] unsupported-hosts`.
+  *Windows: MSVC toolchain only (Skia is prebuilt for it alone); with the GNU toolchain the build stops with
+  `host_unsupported` and these steps.*
+- Gebaut unter Linux, Windows (MSVC) und macOS; Starten und Klicken automatisch nur unter Linux (Xvfb).
 - Test: `xvfb-run -a cargo test -p tdr-core --test backend_flutter` (braucht `flutter` und `xdotool`) erzeugt ein
   Projekt mit allen Widgets, baut Bibliothek und App, prüft `flutter analyze`, startet und klickt.
 

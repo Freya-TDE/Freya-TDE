@@ -44,12 +44,17 @@ fn shell_round_trip() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn colors_and_scrollback() {
     let dir = std::env::temp_dir();
-    let script = "printf '\\033[1;31mrot\\033[0m normal\\n'; for i in $(seq 1 40); do echo zeile$i; done; sleep 5";
-    let terminal = Terminal::start_command(&dir, "sh", &["-c", script], 10, 40).unwrap();
+    // Windows: über ConPTY, das die Ausgabe selbst neu kodiert.
+    let terminal = if cfg!(windows) {
+        let script = "import sys, time\nsys.stdout.write('\\x1b[1;31mrot\\x1b[0m normal\\r\\n')\nfor i in range(1, 41): sys.stdout.write('zeile%d\\r\\n' % i)\nsys.stdout.flush()\ntime.sleep(5)\n";
+        Terminal::start_command(&dir, "python", &["-c", script], 10, 40).unwrap()
+    } else {
+        let script = "printf '\\033[1;31mrot\\033[0m normal\\n'; for i in $(seq 1 40); do echo zeile$i; done; sleep 5";
+        Terminal::start_command(&dir, "sh", &["-c", script], 10, 40).unwrap()
+    };
     assert!(wait_for(&terminal, 20, |t| t.text().contains("zeile40")));
     // „rot“ ist in die Rückschau gerutscht: zurückscrollen.
     terminal.scroll(100);

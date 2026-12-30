@@ -144,7 +144,22 @@ pub fn plan(
     {
         return Ok(Completion::Field { name, rust_type });
     }
-    for action in actions {
+    // rust-analyzer meldet aufgelöste Pfade (macOS: /var → /private/var,
+    // Links im Projektpfad): Edits an derselben Datei bekommen deren Pfad.
+    let same = crate::files::canonical(file);
+    let actions: Vec<Action> = actions
+        .iter()
+        .cloned()
+        .map(|mut a| {
+            for e in &mut a.edits {
+                if e.path != file && crate::files::canonical(&e.path) == same {
+                    e.path = file.to_path_buf();
+                }
+            }
+            a
+        })
+        .collect();
+    for action in &actions {
         if action.edits.iter().any(|e| generated(&e.path)) {
             continue;
         }
@@ -408,6 +423,29 @@ impl MainForm {
 
     fn path() -> PathBuf {
         PathBuf::from("/p/src/main_form.rs")
+    }
+
+    /// rust-analyzer meldet den aufgelösten Pfad (macOS: /private/var statt
+    /// /var); die Methode wird trotzdem in der offenen Datei angelegt.
+    #[cfg(unix)]
+    #[test]
+    fn method_through_a_linked_folder() {
+        let base = std::env::temp_dir().join(format!("freya-ct-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real/src")).unwrap();
+        std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
+        let file = base.join("link/src/main_form.rs");
+        std::fs::write(&file, SOURCE).unwrap();
+        let mut action = ra_method();
+        action.edits[0].path = crate::files::canonical(&base.join("real/src/main_form.rs"));
+        let Ok(Completion::Method { name, edit }) =
+            plan(&file, SOURCE, 5, 14, &[action], MethodOrder::AfterCaller)
+        else {
+            panic!("method expected")
+        };
+        assert_eq!(name, "speichern");
+        assert_eq!(edit.path, file);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     fn ra_method() -> Action {

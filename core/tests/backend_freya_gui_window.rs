@@ -154,9 +154,15 @@ fn window_switches_turn_on_freya_features_and_build() {
     }
 
     let build = std::env::var_os("FREYA_TDE_REQUIRE_GUI").is_some()
+        || std::env::var_os("FREYA_TDE_BUILD_ONLY").is_some()
         || std::env::var("XAUTHORITY").is_ok_and(|a| a.contains("xvfb-run"));
     if !build {
         eprintln!("FREYA_TDE_REQUIRE_GUI nicht gesetzt – Bauen übersprungen");
+        return;
+    }
+    // Windows mit GNU-Toolchain: freya baut nicht (unsupported-hosts).
+    if cfg!(all(windows, target_env = "gnu")) {
+        eprintln!("freya needs the MSVC toolchain on Windows – build skipped");
         return;
     }
     let report = preview::build(&dir, Some(&generation)).unwrap();

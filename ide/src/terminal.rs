@@ -794,13 +794,20 @@ mod tests {
         assert_eq!(shells[1].args, ["-l"]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn starts_a_chosen_shell() {
-        let shell = Shell {
-            name: "sh".into(),
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), "echo chosen-shell".into()],
+        let shell = if cfg!(windows) {
+            Shell {
+                name: "cmd".into(),
+                program: Shell::system().program,
+                args: vec!["/C".into(), "echo chosen-shell".into()],
+            }
+        } else {
+            Shell {
+                name: "sh".into(),
+                program: "/bin/sh".into(),
+                args: vec!["-c".into(), "echo chosen-shell".into()],
+            }
         };
         assert!(shell.exists());
         let terminal = Terminal::start_shell(Path::new("."), &shell, 5, 40).unwrap();
@@ -812,7 +819,9 @@ mod tests {
     }
 
     /// Wie ConPTY unter Windows beim Start: ein Programm fragt nach der
-    /// Cursorposition (`ESC[6n`) und wartet auf die Antwort.
+    /// Cursorposition (`ESC[6n`) und wartet auf die Antwort. Unter Windows
+    /// fragt ConPTY selbst; dort prüft das jeder Start einer Shell
+    /// (`starts_a_chosen_shell`, `tests/terminal.rs`), die sonst hinge.
     #[cfg(unix)]
     #[test]
     fn cursor_position_request_is_answered() {

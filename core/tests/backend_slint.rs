@@ -391,7 +391,10 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
     )
     .unwrap();
 
-    if !gui_available() {
+    // FREYA_TDE_BUILD_ONLY=1 (Windows, macOS, ohne Xvfb): das erzeugte Projekt
+    // bauen und prüfen, nur Starten und Klicken entfällt.
+    let run = gui_available();
+    if !run && std::env::var_os("FREYA_TDE_BUILD_ONLY").is_none() {
         eprintln!("Bildschirm oder xdotool fehlt – Bauen und Starten übersprungen");
         return;
     }
@@ -408,6 +411,10 @@ fn generated_project_builds_runs_and_reacts_to_clicks() {
         "generated code has warnings: {warnings:#?}"
     );
 
+    if !run {
+        eprintln!("FREYA_TDE_BUILD_ONLY: built without warnings, start skipped");
+        return;
+    }
     let mut child = Command::new(report.executable.expect("binary"))
         .current_dir(&dir)
         // Unter Xvfb testen, nicht auf dem Wayland-Bildschirm des Nutzers.
